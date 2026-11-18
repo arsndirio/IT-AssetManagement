@@ -1,10 +1,21 @@
 import prisma from '../prisma/client';
 import * as bcrypt from 'bcrypt';
 
+const safeEmployeeUserSelect = {
+  id: true,
+  email: true,
+  fullName: true,
+  roleId: true,
+  isActive: true,
+  lastLoginAt: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
 export const getAllEmployees = async () => {
   return prisma.employee.findMany({
     include: {
-      user: true,
+      user: { select: safeEmployeeUserSelect },
       department: true,
     }
   });
@@ -44,7 +55,7 @@ export const createEmployee = async (data: any) => {
         phone: data.phone,
       },
       include: {
-        user: true,
+        user: { select: safeEmployeeUserSelect },
         department: true,
       }
     });
@@ -54,7 +65,7 @@ export const createEmployee = async (data: any) => {
 export const updateEmployee = async (id: string, data: any) => {
   const employee = await prisma.employee.findUnique({ 
     where: { id },
-    include: { user: true }
+    include: { user: { select: safeEmployeeUserSelect } }
   });
   
   if (!employee) throw new Error('Employee not found');
@@ -90,7 +101,7 @@ export const updateEmployee = async (id: string, data: any) => {
         phone: data.phone,
       },
       include: {
-        user: true,
+        user: { select: safeEmployeeUserSelect },
         department: true,
       }
     });
@@ -104,7 +115,8 @@ export const deleteEmployee = async (id: string) => {
   // Delete User, cascading will delete Employee
   return prisma.user.update({
     where: { id: employee.userId },
-    data: { isActive: false } // Soft disable for now or we could hard delete
+    data: { isActive: false }, // Soft disable for now or we could hard delete
+    select: { id: true, isActive: true },
   });
   // Note: if we want to actually hard delete we use:
   // return prisma.user.delete({ where: { id: employee.userId } });
