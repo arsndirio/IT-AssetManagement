@@ -1,5 +1,6 @@
 import prisma from '../prisma/client';
 import * as bcrypt from 'bcrypt';
+import { randomInt } from 'node:crypto';
 
 const safeEmployeeUserSelect = {
   id: true,
@@ -11,6 +12,32 @@ const safeEmployeeUserSelect = {
   createdAt: true,
   updatedAt: true,
 } as const;
+
+const generateSecurePassword = (length = 14): string => {
+  const upper = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const lower = 'abcdefghijklmnopqrstuvwxyz';
+  const digits = '0123456789';
+  const symbols = '!@#$%^&*()-_=+';
+  const all = upper + lower + digits + symbols;
+
+  const chars: string[] = [
+    upper[randomInt(0, upper.length)],
+    lower[randomInt(0, lower.length)],
+    digits[randomInt(0, digits.length)],
+    symbols[randomInt(0, symbols.length)],
+  ];
+
+  for (let i = chars.length; i < length; i++) {
+    chars.push(all[randomInt(0, all.length)]);
+  }
+
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = randomInt(0, i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+
+  return chars.join('');
+};
 
 export const getAllEmployees = async () => {
   return prisma.employee.findMany({
@@ -32,10 +59,11 @@ export const createEmployee = async (data: any) => {
   const employeeRole = await prisma.role.findUnique({ where: { name: 'EMPLOYEE' } });
   if (!employeeRole) throw new Error('EMPLOYEE role not found in database');
 
-  const hashedPassword = await bcrypt.hash('Employee123!', 10);
+  const generatedPassword = generateSecurePassword(14);
+  const hashedPassword = await bcrypt.hash(generatedPassword, 10);
 
   // Use transaction to create both User and Employee
-  return prisma.$transaction(async (tx) => {
+  const employee = await prisma.$transaction(async (tx) => {
     const newUser = await tx.user.create({
       data: {
         email: data.email,
@@ -60,6 +88,11 @@ export const createEmployee = async (data: any) => {
       }
     });
   });
+
+  return {
+    ...employee,
+    generatedPassword,
+  };
 };
 
 export const updateEmployee = async (id: string, data: any) => {

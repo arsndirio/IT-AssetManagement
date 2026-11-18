@@ -1,7 +1,7 @@
 "use client";
 import React, { useState } from 'react';
-import { Table, Button, Modal, Form, Input, Space, Popconfirm, Card, Select, Skeleton, Empty } from 'antd';
-import { PlusOutlined, EditOutlined, DeleteOutlined, SearchOutlined } from '@ant-design/icons';
+import { Table, Button, Modal, Form, Input, Space, Popconfirm, Card, Select, Skeleton, Empty, Alert, message } from 'antd';
+import { PlusOutlined, EditOutlined, DeleteOutlined, SearchOutlined, CopyOutlined, CheckOutlined } from '@ant-design/icons';
 import { useEmployees, useCreateEmployee, useUpdateEmployee, useDeleteEmployee } from '@/hooks/use-employees';
 import { useDepartments } from '@/hooks/use-master-data';
 import { useAuthStore } from '@/stores/auth-store';
@@ -12,6 +12,12 @@ export default function EmployeesPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [searchText, setSearchText] = useState('');
+  const [createdCredentials, setCreatedCredentials] = useState<{
+    fullName: string;
+    email: string;
+    generatedPassword: string;
+  } | null>(null);
+  const [copiedPassword, setCopiedPassword] = useState(false);
   const [form] = Form.useForm();
   
   const { data: employees, isLoading } = useEmployees();
@@ -46,10 +52,40 @@ export default function EmployeesPage() {
   const handleSubmit = async (values: any) => { 
     if(editingId) {
       await updateMutation.mutateAsync({ id: editingId, data: values });
+      handleCloseModal();
     } else {
-      await createMutation.mutateAsync(values);
+      const response = await createMutation.mutateAsync(values);
+      const createdEmployee = response?.data;
+      handleCloseModal();
+      if (createdEmployee?.generatedPassword) {
+        setCreatedCredentials({
+          fullName: createdEmployee.user?.fullName || values.fullName,
+          email: createdEmployee.user?.email || values.email,
+          generatedPassword: createdEmployee.generatedPassword,
+        });
+        setCopiedPassword(false);
+      }
     }
-    handleCloseModal(); 
+  };
+
+  const handleCopyPassword = async () => {
+    if (!createdCredentials?.generatedPassword) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(createdCredentials.generatedPassword);
+      } else {
+        const textArea = document.createElement('textarea');
+        textArea.value = createdCredentials.generatedPassword;
+        document.body.appendChild(textArea);
+        textArea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textArea);
+      }
+      setCopiedPassword(true);
+      message.success('Password berhasil disalin');
+    } catch {
+      message.error('Gagal menyalin password secara otomatis');
+    }
   };
   
   const handleDelete = async (id: string) => { await deleteMutation.mutateAsync(id); };
@@ -157,6 +193,48 @@ export default function EmployeesPage() {
             </Space>
           </Form.Item>
         </Form>
+      </Modal>
+
+      <Modal
+        title="Karyawan Berhasil Ditambahkan"
+        open={!!createdCredentials}
+        onCancel={() => setCreatedCredentials(null)}
+        footer={[
+          <Button key="close" type="primary" onClick={() => setCreatedCredentials(null)}>
+            Tutup
+          </Button>,
+        ]}
+        destroyOnClose
+      >
+        <div className="space-y-4">
+          <Alert
+            type="warning"
+            showIcon
+            title="Simpan password ini sekarang, tidak akan ditampilkan lagi."
+          />
+          <div className="rounded-md border border-gray-200 bg-gray-50 p-3 text-sm space-y-1">
+            <div><span className="text-gray-500">Nama:</span> <strong>{createdCredentials?.fullName}</strong></div>
+            <div><span className="text-gray-500">Email:</span> <strong>{createdCredentials?.email}</strong></div>
+          </div>
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-1">
+              Password Sementara
+            </div>
+            <Space.Compact style={{ width: '100%' }}>
+              <Input
+                readOnly
+                value={createdCredentials?.generatedPassword || ''}
+                style={{ fontFamily: 'monospace', fontWeight: 600 }}
+              />
+              <Button
+                icon={copiedPassword ? <CheckOutlined /> : <CopyOutlined />}
+                onClick={handleCopyPassword}
+              >
+                {copiedPassword ? 'Tersalin' : 'Salin'}
+              </Button>
+            </Space.Compact>
+          </div>
+        </div>
       </Modal>
     </div>
   );
