@@ -3,14 +3,14 @@ import React, { useEffect, useState } from 'react';
 import { Table, Button, Modal, Form, Input, Space, Popconfirm, Card, Switch, Badge, Select, Spin } from 'antd';
 import { PlusOutlined, EditOutlined, DeleteOutlined, KeyOutlined } from '@ant-design/icons';
 import { useRouter } from 'next/navigation';
-import { useUsers, useCreateUser, useUpdateUser, useDeleteUser, useResetPassword } from '@/hooks/use-users';
+import { useUsers, useRoles, useCreateUser, useUpdateUser, useDeleteUser, useResetPassword } from '@/hooks/use-users';
 import { useAuthStore } from '@/stores/auth-store';
 
-const ROLE_OPTIONS = [
-  { value: '4c1531ab-d18e-4a7b-ac3a-123a17f12c50', label: 'Administrator' },
-  { value: 'b41ac1c2-e019-41b3-892c-39f66ebe5a82', label: 'IT Staff' },
-  { value: 'c9e7cd13-f44a-4826-b503-8e3371f05602', label: 'Karyawan' },
-];
+const ROLE_LABELS: Record<string, string> = {
+  ADMIN: 'Administrator',
+  IT_STAFF: 'IT Staff',
+  EMPLOYEE: 'Karyawan',
+};
 
 export default function UsersPage() {
   const router = useRouter();
@@ -25,6 +25,16 @@ export default function UsersPage() {
   
   const isAdmin = isAuthenticated && user?.role?.name === 'ADMIN';
   const { data: users, isLoading } = useUsers(!isChecking && isAdmin);
+  const { data: roles, isLoading: isLoadingRoles } = useRoles(!isChecking && isAdmin);
+
+  const roleOptions = React.useMemo(
+    () =>
+      (roles || []).map((role: any) => ({
+        value: role.id,
+        label: ROLE_LABELS[role.name] || role.name,
+      })),
+    [roles]
+  );
 
   const createMutation = useCreateUser();
   const updateMutation = useUpdateUser();
@@ -146,7 +156,7 @@ export default function UsersPage() {
             <Form.Item name="password" label="Password" rules={[{ required: true, min: 6, message: 'Password minimal 6 karakter' }]}><Input.Password autoComplete="new-password" /></Form.Item>
           )}
           <Form.Item name="roleId" label="Role" rules={[{ required: true, message: 'Role wajib diisi' }]}>
-            <Select placeholder="Pilih Role..." options={ROLE_OPTIONS} />
+            <Select placeholder="Pilih Role..." options={roleOptions} loading={isLoadingRoles} />
           </Form.Item>
           <Form.Item name="isActive" label="Status" valuePropName="checked">
             <Switch checkedChildren="Active" unCheckedChildren="Inactive" />
