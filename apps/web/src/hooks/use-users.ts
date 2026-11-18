@@ -2,14 +2,19 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { message } from 'antd';
 
-export const useUsers = () => useQuery({ queryKey: ['users'], queryFn: async () => { const res = await api.get('/users'); return res.data.data; } });
-export const useRoles = () => useQuery({ 
+export const useUsers = (enabled = true) => useQuery({
+  queryKey: ['users'],
+  queryFn: async () => { const res = await api.get('/users'); return res.data.data; },
+  enabled,
+});
+export const useRoles = (enabled = true) => useQuery({ 
   queryKey: ['roles'], 
   queryFn: async () => { 
     const res = await api.get('/users/roles'); 
     return res.data.data; 
   },
-  staleTime: 10 * 60 * 1000 // 10 menit
+  staleTime: 10 * 60 * 1000, // 10 menit
+  enabled,
 }); 
 
 export const useCreateUser = () => {

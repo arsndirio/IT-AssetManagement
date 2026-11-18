@@ -1,8 +1,10 @@
 "use client";
-import React, { useState } from 'react';
-import { Table, Button, Modal, Form, Input, Space, Popconfirm, Card, Switch, Badge, Select } from 'antd';
+import React, { useEffect, useState } from 'react';
+import { Table, Button, Modal, Form, Input, Space, Popconfirm, Card, Switch, Badge, Select, Spin } from 'antd';
 import { PlusOutlined, EditOutlined, DeleteOutlined, KeyOutlined } from '@ant-design/icons';
+import { useRouter } from 'next/navigation';
 import { useUsers, useCreateUser, useUpdateUser, useDeleteUser, useResetPassword } from '@/hooks/use-users';
+import { useAuthStore } from '@/stores/auth-store';
 
 const ROLE_OPTIONS = [
   { value: '4c1531ab-d18e-4a7b-ac3a-123a17f12c50', label: 'Administrator' },
@@ -11,6 +13,9 @@ const ROLE_OPTIONS = [
 ];
 
 export default function UsersPage() {
+  const router = useRouter();
+  const { user, isAuthenticated, rehydrate } = useAuthStore();
+  const [isChecking, setIsChecking] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -18,12 +23,44 @@ export default function UsersPage() {
   const [form] = Form.useForm();
   const [resetForm] = Form.useForm();
   
-  const { data: users, isLoading } = useUsers();
+  const isAdmin = isAuthenticated && user?.role?.name === 'ADMIN';
+  const { data: users, isLoading } = useUsers(!isChecking && isAdmin);
 
   const createMutation = useCreateUser();
   const updateMutation = useUpdateUser();
   const deleteMutation = useDeleteUser();
   const resetMutation = useResetPassword();
+
+  useEffect(() => {
+    rehydrate();
+    const timer = setTimeout(() => {
+      const currentState = useAuthStore.getState();
+      if (!currentState.isAuthenticated) {
+        router.push('/login');
+      } else if (currentState.user?.role?.name !== 'ADMIN') {
+        router.push(
+          currentState.user?.role?.name === 'EMPLOYEE'
+            ? '/employee-portal/my-assets'
+            : '/dashboard'
+        );
+      }
+      setIsChecking(false);
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [router, rehydrate]);
+
+  if (isChecking) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="text-center">
+          <Spin size="large" />
+          <div className="mt-4 text-gray-500">Memeriksa sesi...</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated || user?.role?.name !== 'ADMIN') return null;
 
   const handleOpenModal = (record?: any) => { 
     if (record) {

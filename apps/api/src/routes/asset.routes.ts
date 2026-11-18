@@ -9,8 +9,8 @@ const router = Router();
 
 router.use(authenticate);
 
-router.get('/', assetController.getAll);
-router.get('/:id', assetController.getById);
+router.get('/', requireRole(['ADMIN', 'IT_STAFF']), assetController.getAll);
+router.get('/:id', requireRole(['ADMIN', 'IT_STAFF']), assetController.getById);
 
 router.post('/', requireRole(['ADMIN', 'IT_STAFF']), validate(createAssetSchema), assetController.create);
 router.put('/:id', requireRole(['ADMIN', 'IT_STAFF']), validate(updateAssetSchema), assetController.update);

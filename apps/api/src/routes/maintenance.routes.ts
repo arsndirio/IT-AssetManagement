@@ -7,8 +7,8 @@ const router = Router();
 
 router.use(authenticate);
 
-router.get('/', maintenanceController.getAll);
-router.get('/stats', maintenanceController.getStats);
+router.get('/', requireRole(['ADMIN', 'IT_STAFF']), maintenanceController.getAll);
+router.get('/stats', requireRole(['ADMIN', 'IT_STAFF']), maintenanceController.getStats);
 router.post('/:id/complete', requireRole(['ADMIN', 'IT_STAFF']), maintenanceController.completeMaintenance);
 router.delete('/:id', requireRole(['ADMIN']), maintenanceController.remove);
 
