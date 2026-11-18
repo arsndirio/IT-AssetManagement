@@ -4,7 +4,7 @@ interface SuccessResponse<T> {
   success: true;
   data: T;
   message?: string;
-  pagination?: {
+  meta?: {
     total: number;
     page: number;
     limit: number;
@@ -25,7 +25,7 @@ export const sendSuccess = <T>(
   res: Response,
   data: T,
   message?: string,
-  pagination?: SuccessResponse<T>['pagination'],
+  meta?: SuccessResponse<T>['meta'],
   statusCode: number = 200
 ) => {
   const response: SuccessResponse<T> = {
@@ -34,7 +34,7 @@ export const sendSuccess = <T>(
   };
 
   if (message) response.message = message;
-  if (pagination) response.pagination = pagination;
+  if (meta) response.meta = meta;
 
   return res.status(statusCode).json(response);
 };

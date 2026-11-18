@@ -5,7 +5,7 @@ import { asyncHandler } from '../utils/async-handler';
 
 export const getAll = asyncHandler(async (req: Request, res: Response) => {
   const result = await maintenanceService.getAll(req.query);
-  return sendSuccess(res, result, 'Maintenance records retrieved successfully');
+  return sendSuccess(res, result.data, 'Maintenance records retrieved successfully', result.meta);
 });
 
 export const getStats = asyncHandler(async (_req: Request, res: Response) => {
