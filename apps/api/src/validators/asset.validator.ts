@@ -46,7 +46,8 @@ export const returnAssetSchema = z.object({
 });
 
 export const startMaintenanceSchema = z.object({
-  vendorId: z.string().uuid('Invalid vendor ID').optional(),
+  vendorId: z.string().uuid('Invalid vendor ID').optional().or(z.literal('')).transform(v => v === '' ? undefined : v),
+  technician: z.string().optional().or(z.literal('')).transform(v => v === '' ? undefined : v),
   startDate: z.string().datetime(),
   notes: z.string().min(1, 'Notes are required'),
 });
@@ -54,6 +55,7 @@ export const startMaintenanceSchema = z.object({
 export const completeMaintenanceSchema = z.object({
   endDate: z.string().datetime(),
   cost: z.number().nonnegative().optional().or(z.string().transform(v => v ? Number(v) : undefined)).or(z.null()),
+  technician: z.string().optional().or(z.literal('')).transform(v => v === '' ? undefined : v),
   notes: z.string().optional().or(z.literal('')).transform(v => v === '' ? undefined : v),
 });
 

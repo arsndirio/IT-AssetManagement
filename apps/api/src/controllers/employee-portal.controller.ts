@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import prisma from '../prisma/client';
 import { sendSuccess, sendError } from '../utils/response';
+import * as maintenanceService from '../services/maintenance.service';
 
 export const getMyAssets = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -60,34 +61,27 @@ export const reportIssue = async (req: Request, res: Response, next: NextFunctio
     }
 
     const asset = await prisma.asset.findFirst({
-      where: { id: assetId, assignedToId: employee.id },
+      where: { id: assetId, assignedToId: employee.id, deletedAt: null },
     });
 
     if (!asset) {
       return sendError(res, 'FORBIDDEN', 'You do not own this asset', 403);
     }
 
-    // Wrap in transaction
-console.log('🔧 reportIssue - Asset before update:', asset);
-    const [maintenance, updatedAsset] = await prisma.$transaction([
-      prisma.maintenanceRecord.create({
-        data: {
-          assetId,
-          problemDesc: description,
-          status: 'IN_PROGRESS',
-          maintenanceDate: new Date(),
-          createdBy: user.userId,
-        },
-      }),
-      prisma.asset.update({
-        where: { id: assetId },
-        data: { status: 'UNDER_MAINTENANCE' },
-      }),
-    ]);
+    // Delegasi ke maintenanceService.startMaintenance (keputusan arsitektur "detach at start":
+    // melepas pemegang aset, menutup assignment aktif, dan mencatat AssetHistory MAINTENANCE_STARTED).
+    const maintenance = await maintenanceService.startMaintenance(
+      assetId,
+      { notes: description },
+      user.userId
+    );
+    const updatedAsset = await prisma.asset.findUnique({ where: { id: assetId } });
 
-    console.log('🔧 reportIssue - Asset after update:', updatedAsset);
-return sendSuccess(res, { maintenance, updatedAsset }, 'Issue reported successfully', undefined, 201);
-  } catch (error) {
+    return sendSuccess(res, { maintenance, updatedAsset }, 'Issue reported successfully', undefined, 201);
+  } catch (error: any) {
+    if (error.message?.startsWith('CONFLICT:')) return sendError(res, 'CONFLICT', error.message.replace('CONFLICT: ', ''), 409);
+    if (error.message?.startsWith('NOT_FOUND:')) return sendError(res, 'NOT_FOUND', error.message.replace('NOT_FOUND: ', ''), 404);
+    if (error.message?.startsWith('BAD_REQUEST:')) return sendError(res, 'BAD_REQUEST', error.message.replace('BAD_REQUEST: ', ''), 400);
     return next(error);
   }
 };

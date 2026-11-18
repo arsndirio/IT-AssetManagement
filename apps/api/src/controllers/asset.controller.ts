@@ -140,15 +140,14 @@ export const startMaintenance = async (req: Request, res: Response, next: NextFu
 export const completeMaintenance = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const assetId = req.params.id;
-    console.log('🔧 Admin completeMaintenance - assetId:', assetId);
     const data = req.body;
-    console.log('🔧 Admin completeMaintenance - payload:', data);
-    // Service will log internally, but we add extra info here if needed
-    const result = await assetService.completeMaintenance(assetId, data);
-    console.log('🔧 Admin completeMaintenance - completed, result:', result);
+    const actor = (req as any).user?.userId || 'SYSTEM';
+    const result = await assetService.completeMaintenance(assetId, data, actor);
     return sendSuccess(res, result, 'Asset maintenance completed successfully');
   } catch (error: any) {
-    console.error('🔧 Admin completeMaintenance - error:', error);
+    if (error.message?.startsWith('CONFLICT:')) return sendError(res, 'CONFLICT', error.message.replace('CONFLICT: ', ''), 409);
+    if (error.message?.startsWith('NOT_FOUND:')) return sendError(res, 'NOT_FOUND', error.message.replace('NOT_FOUND: ', ''), 404);
+    if (error.message?.startsWith('BAD_REQUEST:')) return sendError(res, 'BAD_REQUEST', error.message.replace('BAD_REQUEST: ', ''), 400);
     return sendError(res, 'BAD_REQUEST', error.message ?? 'Error completing maintenance', 400);
   }
 };

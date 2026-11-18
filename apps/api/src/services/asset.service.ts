@@ -1,5 +1,6 @@
 import { AssetStatus, AssetCondition } from '@prisma/client';
 import prisma from '../prisma/client';
+import * as maintenanceService from './maintenance.service';
 
 export const getAll = async (query: any = {}) => {
   const page = parseInt(query.page as string) || 1;
@@ -300,99 +301,21 @@ export const returnAsset = async (assetId: string, notes?: string) => {
 };
 
 export const startMaintenance = async (assetId: string, data: any, createdBy: string) => {
-  return prisma.$transaction(async (tx) => {
-    const asset = await tx.asset.findUnique({ where: { id: assetId } });
-    if (!asset) throw new Error('NOT_FOUND: Aset tidak ditemukan');
-    if (asset.status !== 'AVAILABLE' && asset.status !== 'ASSIGNED') {
-      throw new Error('CONFLICT: Aset tidak dalam kondisi yang valid untuk memulai maintenance.');
-    }
-
-    const updateResult = await tx.asset.updateMany({
-      where: { 
-        id: assetId, 
-        status: { in: ['ASSIGNED', 'AVAILABLE'] } 
-      },
-      data: {
-        status: 'UNDER_MAINTENANCE',
-        assignedToId: null, // Clear assignment jika ada
-      }
-    });
-
-    if (updateResult.count === 0) {
-      throw new Error('CONFLICT: Aset tidak dalam kondisi yang valid untuk memulai maintenance.');
-    }
-
-    // Jika aset sedang di-assign, kita harus 'return' aset tersebut secara otomatis
-    if (asset.status === 'ASSIGNED') {
-      const activeAssignment = await tx.assetAssignment.findFirst({
-        where: { assetId, returnedDate: null },
-        orderBy: { assignedDate: 'desc' }
-      });
-      if (activeAssignment) {
-        await tx.assetAssignment.update({
-          where: { id: activeAssignment.id },
-          data: {
-            returnedDate: new Date(),
-            notes: activeAssignment.notes ? `${activeAssignment.notes}\n[Auto-Return] Asset ditarik untuk maintenance: ${data.notes}` : `[Auto-Return] Asset ditarik untuk maintenance: ${data.notes}`
-          }
-        });
-      }
-    }
-
-    const newMaintenanceRecord = await tx.maintenanceRecord.create({
-      data: {
-        assetId,
-        vendorId: data.vendorId || null,
-        maintenanceDate: new Date(data.startDate),
-        problemDesc: data.notes,
-        status: 'IN_PROGRESS',
-        createdBy,
-      }
-    });
-
-    return newMaintenanceRecord; 
-  });
+  return maintenanceService.startMaintenance(assetId, data, createdBy);
 };
 
-export const completeMaintenance = async (assetId: string, data: any) => {
-  const asset = await prisma.asset.findUnique({ where: { id: assetId } });
-  if (!asset) throw new Error('Asset not found');
-  if (asset.status !== 'UNDER_MAINTENANCE' && asset.status !== 'DAMAGED') {
-    throw new Error('Hanya aset yang sedang maintenance yang bisa diselesaikan');
-  }
-
+export const completeMaintenance = async (assetId: string, data: any, actor: string = 'SYSTEM') => {
   const activeMaintenance = await prisma.maintenanceRecord.findFirst({
     where: { assetId, status: 'IN_PROGRESS' },
-    orderBy: { maintenanceDate: 'desc' }
+    orderBy: { maintenanceDate: 'desc' },
   });
 
-  if (!activeMaintenance) throw new Error('Tidak ada record maintenance yang sedang berjalan');
-
-  if (new Date(data.endDate) < activeMaintenance.maintenanceDate) {
-    throw new Error(`Tanggal selesai tidak boleh lebih awal dari tanggal mulai`);
+  if (!activeMaintenance) {
+    throw new Error('NOT_FOUND: Tidak ada record maintenance yang sedang berjalan');
   }
 
-  const transaction: any[] = [
-    prisma.asset.update({
-      where: { id: assetId },
-      data: {
-        status: 'AVAILABLE',
-        assignedToId: null, // Kosongkan assignment agar tidak muncul di Employee Portal
-      }
-    }),
-    prisma.maintenanceRecord.update({
-      where: { id: activeMaintenance.id },
-      data: {
-        status: 'COMPLETED',
-        completionDate: new Date(data.endDate),
-        cost: data.cost || null,
-        actionTaken: data.notes || null,
-      }
-    })
-  ];
-
-  const results = await prisma.$transaction(transaction);
-  return results[0];
+  await maintenanceService.completeMaintenance(activeMaintenance.id, data, actor);
+  return prisma.asset.findUnique({ where: { id: assetId } });
 };
 
 export const transferAsset = async (assetId: string, newEmployeeId: string, actorId: string, reason?: string) => {

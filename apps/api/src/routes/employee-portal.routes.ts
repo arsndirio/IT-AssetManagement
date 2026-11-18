@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { getMyAssets, reportIssue } from '../controllers/employee-portal.controller';
 import { authenticate } from '../middlewares/auth.middleware';
+import { validate } from '../middlewares/validation.middleware';
+import { reportIssueSchema } from '../validators/portal.validator';
 
 const router = Router();
 
@@ -8,6 +10,6 @@ const router = Router();
 router.use(authenticate);
 
 router.get('/my-assets', getMyAssets);
-router.post('/report-issue', reportIssue);
+router.post('/report-issue', validate(reportIssueSchema), reportIssue);
 
 export default router;
