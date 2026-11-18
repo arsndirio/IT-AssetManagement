@@ -1,7 +1,8 @@
 import axios from 'axios';
 import { PrismaClient } from '@prisma/client';
 
-const API_URL = 'http://localhost:3003/api';
+const API_BASE_URL = process.env.API_BASE_URL || 'http://localhost:3003';
+const API_URL = `${API_BASE_URL.replace(/\/+$/, '')}/api`;
 const prisma = new PrismaClient();
 
 // Token dan State
