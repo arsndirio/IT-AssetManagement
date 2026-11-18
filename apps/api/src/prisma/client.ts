@@ -17,10 +17,10 @@ if (process.env.NODE_ENV === 'development') {
 
 prisma.$connect()
   .then(() => {
-    logger.info('✅ Database connected successfully');
+    logger.info('Database connected successfully');
   })
   .catch((error) => {
-    logger.error('❌ Database connection failed:', error);
+    logger.error('Database connection failed', error);
     // process.exit(1); // Removed so healthcheck can still work in Phase 1
   });
 

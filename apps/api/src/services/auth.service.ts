@@ -4,7 +4,6 @@ import { generateAccessToken, generateRefreshToken } from '../utils/jwt';
 import { AppError } from '../utils/app-error';
 
 export const login = async (email: string, password: string) => {
-  console.log('[DEBUG] Searching user in DB with email:', email);
   // 1. Cari user berdasarkan email, sertakan data role
   const user = await prisma.user.findUnique({
     where: { email },
@@ -12,7 +11,6 @@ export const login = async (email: string, password: string) => {
   });
 
   if (!user) {
-    console.log('[DEBUG] User NOT FOUND in DB');
     throw new AppError(401, 'AUTH_ERROR', 'Invalid email or password');
   }
 
@@ -20,14 +18,11 @@ export const login = async (email: string, password: string) => {
     throw new AppError(401, 'AUTH_ERROR', 'Account is deactivated');
   }
 
-  console.log('[DEBUG] User found. Comparing password...');
   // 2. Cek password
   const isPasswordValid = await comparePassword(password, user.password);
   if (!isPasswordValid) {
-    console.log('[DEBUG] Password does NOT match!');
     throw new AppError(401, 'AUTH_ERROR', 'Invalid email or password');
   }
-  console.log('[DEBUG] Password MATCH. Generating token...');
 
   // 3. Update last login
   await prisma.user.update({

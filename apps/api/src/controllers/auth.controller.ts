@@ -6,7 +6,6 @@ import { AppError } from '../utils/app-error';
 import { LoginInput } from '../validators/auth.validator';
 
 export const loginController = asyncHandler(async (req: Request, res: Response) => {
-  console.log('[DEBUG] Login request received for email:', req.body.email);
   const { email, password } = req.body as LoginInput;
   const result = await login(email, password);
 

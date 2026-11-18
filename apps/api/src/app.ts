@@ -85,8 +85,8 @@ app.use((err: any, req: express.Request, res: express.Response, _next: express.N
 // Start server
 const PORT = env.PORT;
 app.listen(PORT, () => {
-  logger.info(`🚀 Server is running on port ${PORT}`);
-  logger.info(`📝 Environment: ${env.NODE_ENV}`);
+  logger.info(`Server is running on port ${PORT}`);
+  logger.info(`Environment: ${env.NODE_ENV}`);
 });
 
 export default app;
