@@ -1,39 +1,24 @@
-import { Request, Response, NextFunction } from 'express';
-import { sendSuccess, sendError } from '../utils/response';
+import { Request, Response } from 'express';
+import { sendSuccess } from '../utils/response';
+import { asyncHandler } from '../utils/async-handler';
 import * as employeeService from '../services/employee.service';
 
-export const getEmployees = async (_req: Request, res: Response, next: NextFunction) => {
-  try {
-    const data = await employeeService.getAllEmployees();
-    return sendSuccess(res, data);
-  } catch (error: any) {
-    return sendError(res, 'INTERNAL_ERROR', error.message, 500);
-  }
-};
+export const getEmployees = asyncHandler(async (_req: Request, res: Response) => {
+  const data = await employeeService.getAllEmployees();
+  return sendSuccess(res, data);
+});
 
-export const createEmployee = async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const data = await employeeService.createEmployee(req.body);
-    return sendSuccess(res, data, 'Employee created successfully', undefined, 201);
-  } catch (error: any) {
-    return sendError(res, 'BAD_REQUEST', error.message, 400);
-  }
-};
+export const createEmployee = asyncHandler(async (req: Request, res: Response) => {
+  const data = await employeeService.createEmployee(req.body);
+  return sendSuccess(res, data, 'Employee created successfully', undefined, 201);
+});
 
-export const updateEmployee = async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const data = await employeeService.updateEmployee(req.params.id, req.body);
-    return sendSuccess(res, data, 'Employee updated successfully');
-  } catch (error: any) {
-    return sendError(res, 'BAD_REQUEST', error.message, 400);
-  }
-};
+export const updateEmployee = asyncHandler(async (req: Request, res: Response) => {
+  const data = await employeeService.updateEmployee(req.params.id, req.body);
+  return sendSuccess(res, data, 'Employee updated successfully');
+});
 
-export const deleteEmployee = async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    await employeeService.deleteEmployee(req.params.id);
-    return sendSuccess(res, null, 'Employee deleted successfully');
-  } catch (error: any) {
-    return sendError(res, 'BAD_REQUEST', error.message, 400);
-  }
-};
+export const deleteEmployee = asyncHandler(async (req: Request, res: Response) => {
+  await employeeService.deleteEmployee(req.params.id);
+  return sendSuccess(res, null, 'Employee deleted successfully');
+});

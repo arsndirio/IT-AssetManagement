@@ -1,6 +1,7 @@
 import { AssetStatus, AssetCondition } from '@prisma/client';
 import prisma from '../prisma/client';
 import * as maintenanceService from './maintenance.service';
+import { AppError } from '../utils/app-error';
 
 export const getAll = async (query: any = {}) => {
   const page = parseInt(query.page as string) || 1;
@@ -99,7 +100,7 @@ export const getById = async (id: string) => {
       }
     }
   });
-  if (!asset) throw new Error('Asset not found');
+  if (!asset) throw new AppError(404, 'NOT_FOUND', 'Asset not found');
   return asset;
 };
 
@@ -108,7 +109,7 @@ export const create = async (data: any, createdBy: string) => {
   const existing = await prisma.asset.findFirst({
     where: { OR: [{ serialNumber: data.serialNumber }, { assetTag: data.assetTag }] }
   });
-  if (existing) throw new Error('Serial number or Asset tag already exists');
+  if (existing) throw new AppError(409, 'CONFLICT', 'Serial number or Asset tag already exists');
 
   return prisma.asset.create({
     data: {
@@ -132,7 +133,7 @@ export const create = async (data: any, createdBy: string) => {
 
 export const update = async (id: string, data: any) => {
   const asset = await prisma.asset.findUnique({ where: { id } });
-  if (!asset) throw new Error('Asset not found');
+  if (!asset) throw new AppError(404, 'NOT_FOUND', 'Asset not found');
 
   if (data.serialNumber || data.assetTag) {
     const existing = await prisma.asset.findFirst({
@@ -144,7 +145,7 @@ export const update = async (id: string, data: any) => {
         ] 
       }
     });
-    if (existing) throw new Error('Serial number or Asset tag already exists');
+    if (existing) throw new AppError(409, 'CONFLICT', 'Serial number or Asset tag already exists');
   }
 
   const updateData: any = { ...data };
@@ -182,9 +183,9 @@ export const updateStatus = async (id: string, status: string) => {
 export const remove = async (id: string) => {
   return prisma.$transaction(async (tx) => {
     const asset = await tx.asset.findUnique({ where: { id } });
-    if (!asset) throw new Error('NOT_FOUND: Aset tidak ditemukan');
+    if (!asset) throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
     if (asset.status !== 'AVAILABLE') {
-      throw new Error('CONFLICT: Tidak dapat menghapus aset yang sedang dipinjam atau dalam perbaikan.');
+      throw new AppError(409, 'CONFLICT', 'Tidak dapat menghapus aset yang sedang dipinjam atau dalam perbaikan.');
     }
     
     const updateResult = await tx.asset.updateMany({
@@ -193,7 +194,7 @@ export const remove = async (id: string) => {
     });
 
     if (updateResult.count === 0) {
-      throw new Error('CONFLICT: Status aset berubah sebelum berhasil dihapus.');
+      throw new AppError(409, 'CONFLICT', 'Status aset berubah sebelum berhasil dihapus.');
     }
     
     return true;
@@ -202,22 +203,22 @@ export const remove = async (id: string) => {
 
 export const assignAsset = async (assetId: string, employeeId: string, assignedBy: string, notes?: string) => {
   const employee = await prisma.employee.findUnique({ where: { id: employeeId } });
-  if (!employee) throw new Error('NOT_FOUND: Employee not found');
+  if (!employee) throw new AppError(404, 'NOT_FOUND', 'Employee not found');
 
   return prisma.$transaction(async (tx) => {
     // 1. Check existing state
     const asset = await tx.asset.findUnique({ where: { id: assetId } });
     
     if (!asset) {
-      throw new Error('NOT_FOUND: Aset tidak ditemukan');
+      throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
     }
     
     if (asset.status !== 'AVAILABLE') {
-      throw new Error(`CONFLICT: Aset tidak tersedia (status: ${asset.status})`);
+      throw new AppError(409, 'CONFLICT', `Aset tidak tersedia (status: ${asset.status})`);
     }
     
     if (asset.assignedToId !== null) {
-      throw new Error('CONFLICT: Aset sudah dipinjam oleh karyawan lain');
+      throw new AppError(409, 'CONFLICT', 'Aset sudah dipinjam oleh karyawan lain');
     }
 
     // 2. Atomic update: only updates if status is STILL 'AVAILABLE' and assignedToId is STILL null
@@ -234,7 +235,7 @@ export const assignAsset = async (assetId: string, employeeId: string, assignedB
     });
 
     if (updateResult.count === 0) {
-      throw new Error('CONFLICT: Aset sudah di-assign oleh orang lain');
+      throw new AppError(409, 'CONFLICT', 'Aset sudah di-assign oleh orang lain');
     }
 
     // 3. Create history record
@@ -265,8 +266,8 @@ export const assignAsset = async (assetId: string, employeeId: string, assignedB
 export const returnAsset = async (assetId: string, notes?: string) => {
   return prisma.$transaction(async (tx) => {
     const asset = await tx.asset.findUnique({ where: { id: assetId } });
-    if (!asset) throw new Error('NOT_FOUND: Aset tidak ditemukan');
-    if (asset.status !== 'ASSIGNED') throw new Error('CONFLICT: Aset tidak dalam status dipinjam, tidak dapat di-return.');
+    if (!asset) throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
+    if (asset.status !== 'ASSIGNED') throw new AppError(409, 'CONFLICT', 'Aset tidak dalam status dipinjam, tidak dapat di-return.');
 
     const updateResult = await tx.asset.updateMany({
       where: { id: assetId, status: 'ASSIGNED' },
@@ -277,7 +278,7 @@ export const returnAsset = async (assetId: string, notes?: string) => {
     });
 
     if (updateResult.count === 0) {
-      throw new Error('CONFLICT: Aset tidak dalam status dipinjam, tidak dapat di-return.');
+      throw new AppError(409, 'CONFLICT', 'Aset tidak dalam status dipinjam, tidak dapat di-return.');
     }
 
     const activeAssignment = await tx.assetAssignment.findFirst({
@@ -311,7 +312,7 @@ export const completeMaintenance = async (assetId: string, data: any, actor: str
   });
 
   if (!activeMaintenance) {
-    throw new Error('NOT_FOUND: Tidak ada record maintenance yang sedang berjalan');
+    throw new AppError(404, 'NOT_FOUND', 'Tidak ada record maintenance yang sedang berjalan');
   }
 
   await maintenanceService.completeMaintenance(activeMaintenance.id, data, actor);
@@ -322,16 +323,16 @@ export const transferAsset = async (assetId: string, newEmployeeId: string, acto
   return prisma.$transaction(async (tx) => {
     // 1. Validasi State Awal
     const asset = await tx.asset.findUnique({ where: { id: assetId } });
-    if (!asset) throw new Error('NOT_FOUND: Aset tidak ditemukan');
+    if (!asset) throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
     if (asset.status !== 'ASSIGNED') {
-      throw new Error('CONFLICT: Aset harus dalam status dipinjam untuk ditransfer.');
+      throw new AppError(409, 'CONFLICT', 'Aset harus dalam status dipinjam untuk ditransfer.');
     }
     if (asset.assignedToId === newEmployeeId) {
-      throw new Error('CONFLICT: Aset sudah di-assign ke karyawan tersebut.');
+      throw new AppError(409, 'CONFLICT', 'Aset sudah di-assign ke karyawan tersebut.');
     }
 
     const newEmployee = await tx.employee.findUnique({ where: { id: newEmployeeId } });
-    if (!newEmployee) throw new Error('NOT_FOUND: Karyawan tujuan tidak ditemukan');
+    if (!newEmployee) throw new AppError(404, 'NOT_FOUND', 'Karyawan tujuan tidak ditemukan');
 
     const oldEmployeeId = asset.assignedToId;
 
@@ -344,7 +345,7 @@ export const transferAsset = async (assetId: string, newEmployeeId: string, acto
     });
 
     if (updateResult.count === 0) {
-      throw new Error('CONFLICT: Status aset berubah saat proses transfer.');
+      throw new AppError(409, 'CONFLICT', 'Status aset berubah saat proses transfer.');
     }
 
     // 3. Update active assignment untuk employee lama dan buat assignment baru (atau history)

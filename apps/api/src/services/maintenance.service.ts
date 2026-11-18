@@ -1,5 +1,6 @@
 import { MaintenanceStatus, AssetStatus } from '@prisma/client';
 import prisma from '../prisma/client';
+import { AppError } from '../utils/app-error';
 
 export const getAll = async (query: any = {}) => {
   const { page = 1, limit = 10, search, status, startDate, endDate } = query;
@@ -85,10 +86,10 @@ export const startMaintenance = async (
   return prisma.$transaction(async (tx) => {
     const asset = await tx.asset.findUnique({ where: { id: assetId } });
     if (!asset || asset.deletedAt !== null) {
-      throw new Error('NOT_FOUND: Aset tidak ditemukan');
+      throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
     }
     if (asset.status !== 'AVAILABLE' && asset.status !== 'ASSIGNED') {
-      throw new Error('CONFLICT: Aset tidak dalam kondisi yang valid untuk memulai maintenance.');
+      throw new AppError(409, 'CONFLICT', 'Aset tidak dalam kondisi yang valid untuk memulai maintenance.');
     }
 
     const updateResult = await tx.asset.updateMany({
@@ -104,7 +105,7 @@ export const startMaintenance = async (
     });
 
     if (updateResult.count === 0) {
-      throw new Error('CONFLICT: Aset tidak dalam kondisi yang valid untuk memulai maintenance.');
+      throw new AppError(409, 'CONFLICT', 'Aset tidak dalam kondisi yang valid untuk memulai maintenance.');
     }
 
     if (asset.status === 'ASSIGNED') {
@@ -166,14 +167,14 @@ export const completeMaintenance = async (
     include: { asset: true },
   });
 
-  if (!record) throw new Error('NOT_FOUND: Record not found');
+  if (!record) throw new AppError(404, 'NOT_FOUND', 'Record not found');
   if (record.status !== 'IN_PROGRESS') {
-    throw new Error('CONFLICT: Hanya record maintenance berstatus IN_PROGRESS yang dapat diselesaikan');
+    throw new AppError(409, 'CONFLICT', 'Hanya record maintenance berstatus IN_PROGRESS yang dapat diselesaikan');
   }
 
   const completionDate = new Date(dto.endDate);
   if (completionDate < record.maintenanceDate) {
-    throw new Error('BAD_REQUEST: Tanggal selesai tidak boleh lebih awal dari tanggal mulai');
+    throw new AppError(400, 'BAD_REQUEST', 'Tanggal selesai tidak boleh lebih awal dari tanggal mulai');
   }
 
   return prisma.$transaction(async (tx) => {
@@ -193,7 +194,7 @@ export const completeMaintenance = async (
     });
 
     if (recordUpdate.count === 0) {
-      throw new Error('CONFLICT: Status record maintenance berubah sebelum diselesaikan');
+      throw new AppError(409, 'CONFLICT', 'Status record maintenance berubah sebelum diselesaikan');
     }
 
     // 2. Update asset status atomically
@@ -213,7 +214,7 @@ export const completeMaintenance = async (
     });
 
     if (assetUpdate.count === 0) {
-      throw new Error('CONFLICT: Aset tidak dalam status UNDER_MAINTENANCE');
+      throw new AppError(409, 'CONFLICT', 'Aset tidak dalam status UNDER_MAINTENANCE');
     }
 
     // 3. Log history
@@ -238,9 +239,9 @@ export const completeMaintenance = async (
 
 export const deleteMaintenance = async (id: string) => {
   const record = await prisma.maintenanceRecord.findUnique({ where: { id } });
-  if (!record) throw new Error('NOT_FOUND: Record not found');
+  if (!record) throw new AppError(404, 'NOT_FOUND', 'Record not found');
   if (record.status === 'IN_PROGRESS') {
-    throw new Error('CONFLICT: Tidak dapat menghapus record maintenance yang masih IN_PROGRESS');
+    throw new AppError(409, 'CONFLICT', 'Tidak dapat menghapus record maintenance yang masih IN_PROGRESS');
   }
 
   await prisma.maintenanceRecord.delete({ where: { id } });

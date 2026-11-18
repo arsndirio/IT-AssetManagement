@@ -1,6 +1,7 @@
 import prisma from '../prisma/client';
 import { comparePassword } from '../utils/password';
 import { generateAccessToken, generateRefreshToken } from '../utils/jwt';
+import { AppError } from '../utils/app-error';
 
 export const login = async (email: string, password: string) => {
   console.log('[DEBUG] Searching user in DB with email:', email);
@@ -12,11 +13,11 @@ export const login = async (email: string, password: string) => {
 
   if (!user) {
     console.log('[DEBUG] User NOT FOUND in DB');
-    throw new Error('Invalid email or password');
+    throw new AppError(401, 'AUTH_ERROR', 'Invalid email or password');
   }
 
   if (!user.isActive) {
-    throw new Error('Account is deactivated');
+    throw new AppError(401, 'AUTH_ERROR', 'Account is deactivated');
   }
 
   console.log('[DEBUG] User found. Comparing password...');
@@ -24,7 +25,7 @@ export const login = async (email: string, password: string) => {
   const isPasswordValid = await comparePassword(password, user.password);
   if (!isPasswordValid) {
     console.log('[DEBUG] Password does NOT match!');
-    throw new Error('Invalid email or password');
+    throw new AppError(401, 'AUTH_ERROR', 'Invalid email or password');
   }
   console.log('[DEBUG] Password MATCH. Generating token...');
 
@@ -70,7 +71,7 @@ export const getProfile = async (userId: string) => {
   });
 
   if (!user) {
-    throw new Error('User not found');
+    throw new AppError(404, 'NOT_FOUND', 'User not found');
   }
 
   return {

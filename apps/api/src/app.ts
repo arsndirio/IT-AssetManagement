@@ -1,9 +1,14 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import multer from 'multer';
+import { Prisma } from '@prisma/client';
+import { ZodError } from 'zod';
 import { env } from './config/env';
 import logger from './utils/logger';
 import routes from './routes';
+import { AppError } from './utils/app-error';
+import { sendError } from './utils/response';
 import './prisma/client';
 
 const app = express();
@@ -39,19 +44,37 @@ app.use((req, res) => {
 });
 
 // Error handler
-app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
-  console.error('SERVER ERROR:', err.message, err.stack); // Log di server
-  
-  // Jangan kirim stack trace ke client di production
-  const isProduction = process.env.NODE_ENV === 'production';
-  
-  res.status(err.status || 500).json({
-    success: false,
-    error: {
-      code: err.code || 'INTERNAL_ERROR',
-      message: isProduction ? 'Terjadi kesalahan pada server.' : err.message,
+app.use((err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  if (err instanceof AppError) {
+    return sendError(res, err.code, err.message, err.statusCode, err.details);
+  }
+
+  if (err instanceof ZodError) {
+    return sendError(res, 'VALIDATION_ERROR', 'Invalid input data', 400, err.flatten().fieldErrors);
+  }
+
+  if (err instanceof Prisma.PrismaClientKnownRequestError) {
+    if (err.code === 'P2002') {
+      return sendError(res, 'CONFLICT', 'Data already exists', 409);
     }
+    if (err.code === 'P2025') {
+      return sendError(res, 'NOT_FOUND', 'Data not found', 404);
+    }
+  }
+
+  if (err instanceof multer.MulterError) {
+    return sendError(res, 'BAD_REQUEST', err.message, 400);
+  }
+
+  logger.error('Unhandled server error', {
+    message: err?.message,
+    code: err?.code,
+    stack: err?.stack,
+    method: req.method,
+    path: req.originalUrl,
   });
+
+  return sendError(res, 'INTERNAL_ERROR', 'Terjadi kesalahan pada server.', 500);
 });
 
 // Start server

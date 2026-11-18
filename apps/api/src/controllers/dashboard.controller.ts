@@ -1,12 +1,9 @@
-import { Request, Response, NextFunction } from 'express';
+import { Request, Response } from 'express';
 import * as dashboardService from '../services/dashboard.service';
-import { sendSuccess, sendError } from '../utils/response';
+import { sendSuccess } from '../utils/response';
+import { asyncHandler } from '../utils/async-handler';
 
-export const getStats = async (_req: Request, res: Response, _next: NextFunction) => {
-  try {
-    const data = await dashboardService.getDashboardStats();
-    return sendSuccess(res, data, 'Dashboard statistics retrieved successfully');
-  } catch (error: any) {
-    return sendError(res, 'INTERNAL_SERVER_ERROR', error.message, 500);
-  }
-};
+export const getStats = asyncHandler(async (_req: Request, res: Response) => {
+  const data = await dashboardService.getDashboardStats();
+  return sendSuccess(res, data, 'Dashboard statistics retrieved successfully');
+});

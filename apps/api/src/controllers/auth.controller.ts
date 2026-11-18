@@ -1,30 +1,24 @@
 import { Request, Response } from 'express';
 import { login, getProfile } from '../services/auth.service';
-import { sendSuccess, sendError } from '../utils/response';
+import { sendSuccess } from '../utils/response';
+import { asyncHandler } from '../utils/async-handler';
+import { AppError } from '../utils/app-error';
 import { LoginInput } from '../validators/auth.validator';
 
-export const loginController = async (req: Request, res: Response) => {
-  try {
-    console.log('[DEBUG] Login request received for email:', req.body.email);
-    const { email, password } = req.body as LoginInput;
-    const result = await login(email, password);
-    
-    return sendSuccess(res, result, 'Login successful');
-  } catch (error: any) {
-    return sendError(res, 'AUTH_ERROR', error.message, 401);
-  }
-};
+export const loginController = asyncHandler(async (req: Request, res: Response) => {
+  console.log('[DEBUG] Login request received for email:', req.body.email);
+  const { email, password } = req.body as LoginInput;
+  const result = await login(email, password);
 
-export const getMeController = async (req: Request, res: Response) => {
-  try {
-    const userId = req.user?.userId;
-    if (!userId) {
-      return sendError(res, 'UNAUTHORIZED', 'User ID not found in token', 401);
-    }
+  return sendSuccess(res, result, 'Login successful');
+});
 
-    const user = await getProfile(userId);
-    return sendSuccess(res, user);
-  } catch (error: any) {
-    return sendError(res, 'INTERNAL_ERROR', error.message, 500);
+export const getMeController = asyncHandler(async (req: Request, res: Response) => {
+  const userId = req.user?.userId;
+  if (!userId) {
+    throw new AppError(401, 'UNAUTHORIZED', 'User ID not found in token');
   }
-};
+
+  const user = await getProfile(userId);
+  return sendSuccess(res, user);
+});

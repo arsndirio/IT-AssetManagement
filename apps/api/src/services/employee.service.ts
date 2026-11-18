@@ -1,6 +1,7 @@
 import prisma from '../prisma/client';
 import * as bcrypt from 'bcrypt';
 import { randomInt } from 'node:crypto';
+import { AppError } from '../utils/app-error';
 
 const safeEmployeeUserSelect = {
   id: true,
@@ -51,13 +52,13 @@ export const getAllEmployees = async () => {
 export const createEmployee = async (data: any) => {
   // Check unique constraints
   const existingUser = await prisma.user.findUnique({ where: { email: data.email } });
-  if (existingUser) throw new Error('Email already exists');
+  if (existingUser) throw new AppError(409, 'CONFLICT', 'Email already exists');
 
   const existingEmp = await prisma.employee.findUnique({ where: { employeeCode: data.employeeCode } });
-  if (existingEmp) throw new Error('Employee Code / NIK already exists');
+  if (existingEmp) throw new AppError(409, 'CONFLICT', 'Employee Code / NIK already exists');
 
   const employeeRole = await prisma.role.findUnique({ where: { name: 'EMPLOYEE' } });
-  if (!employeeRole) throw new Error('EMPLOYEE role not found in database');
+  if (!employeeRole) throw new AppError(500, 'INTERNAL_ERROR', 'EMPLOYEE role not found in database');
 
   const generatedPassword = generateSecurePassword(14);
   const hashedPassword = await bcrypt.hash(generatedPassword, 10);
@@ -101,17 +102,17 @@ export const updateEmployee = async (id: string, data: any) => {
     include: { user: { select: safeEmployeeUserSelect } }
   });
   
-  if (!employee) throw new Error('Employee not found');
+  if (!employee) throw new AppError(404, 'NOT_FOUND', 'Employee not found');
 
   // Check unique constraints for update
   if (data.email && data.email !== employee.user.email) {
     const existingUser = await prisma.user.findUnique({ where: { email: data.email } });
-    if (existingUser) throw new Error('Email already exists');
+    if (existingUser) throw new AppError(409, 'CONFLICT', 'Email already exists');
   }
 
   if (data.employeeCode && data.employeeCode !== employee.employeeCode) {
     const existingEmp = await prisma.employee.findUnique({ where: { employeeCode: data.employeeCode } });
-    if (existingEmp) throw new Error('Employee Code / NIK already exists');
+    if (existingEmp) throw new AppError(409, 'CONFLICT', 'Employee Code / NIK already exists');
   }
 
   return prisma.$transaction(async (tx) => {
@@ -143,7 +144,7 @@ export const updateEmployee = async (id: string, data: any) => {
 
 export const deleteEmployee = async (id: string) => {
   const employee = await prisma.employee.findUnique({ where: { id } });
-  if (!employee) throw new Error('Employee not found');
+  if (!employee) throw new AppError(404, 'NOT_FOUND', 'Employee not found');
 
   // Delete User, cascading will delete Employee
   return prisma.user.update({
