@@ -7,7 +7,7 @@ export const useAssets = (params: { page?: number; limit?: number; search?: stri
     queryKey: ['assets', params],
     queryFn: async () => {
       const res = await api.get('/assets', { params });
-      return res.data; // Return full response { data, meta }
+      return { data: res.data.data, meta: res.data.meta };
     },
     staleTime: 0,
     refetchOnWindowFocus: true,

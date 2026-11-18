@@ -7,7 +7,7 @@ export const useMaintenanceRecords = (params: { page?: number; limit?: number; s
     queryKey: ['maintenance-records', params],
     queryFn: async () => {
       const res = await api.get('/maintenance', { params });
-      return res.data; // { data, meta }
+      return { data: res.data.data, meta: res.data.meta };
     },
     staleTime: 0,
     refetchOnWindowFocus: true,
