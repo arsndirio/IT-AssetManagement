@@ -1,0 +1,992 @@
+"use client";
+
+import React, { useState } from 'react';
+import {
+  Table, Button, Modal, Form, Input, InputNumber, Select, DatePicker,
+  Space, Popconfirm, Tag, Upload, message, Timeline, Tabs, Dropdown,
+  Skeleton, Empty, Tooltip, Collapse, Pagination
+} from 'antd';
+import {
+  PlusOutlined, EditOutlined, DeleteOutlined, SearchOutlined,
+  UploadOutlined, PictureOutlined, UserAddOutlined, RollbackOutlined,
+  ClockCircleOutlined, ToolOutlined, CheckCircleOutlined,
+  FileExcelOutlined, FilePdfOutlined, DownOutlined, ExportOutlined,
+  SwapOutlined, MoreOutlined, ReloadOutlined, CaretRightOutlined
+} from '@ant-design/icons';
+import {
+  useAssets, useCreateAsset, useUpdateAsset, useDeleteAsset,
+  useUploadAssetPhoto, useAssignAsset, useReturnAsset, useAssetById,
+  useStartMaintenance, useCompleteMaintenance, useTransferAsset
+} from '@/hooks/use-assets';
+import { useCategories, useBrands, useLocations, useVendors } from '@/hooks/use-master-data';
+import { useEmployees } from '@/hooks/use-employees';
+import { useAuthStore } from '@/stores/auth-store';
+import dayjs from 'dayjs';
+
+const { Option } = Select;
+
+// ─── Color / Design tokens (inline styles, no Tailwind) ───────────────────────
+const c = {
+  brand: '#009CCF',
+  brandLight: 'rgba(0,156,207,0.08)',
+  white: '#FFFFFF',
+  bg: '#F8F9FA',
+  border: '#E5E7EB',
+  textPrimary: '#111827',
+  textSecondary: '#53565A',
+  textMuted: '#9CA3AF',
+  success: '#16a34a',
+  successBg: '#f0fdf4',
+  successBorder: '#bbf7d0',
+  warning: '#d97706',
+  warningBg: '#fffbeb',
+  warningBorder: '#fde68a',
+  danger: '#dc2626',
+  dangerBg: '#fef2f2',
+  dangerBorder: '#fecaca',
+  neutral: '#6b7280',
+  neutralBg: '#f9fafb',
+  neutralBorder: '#e5e7eb',
+  purple: '#7c3aed',
+  purpleBg: '#f5f3ff',
+  purpleBorder: '#ddd6fe',
+};
+
+// ─── Status helpers ────────────────────────────────────────────────────────────
+const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; border: string }> = {
+  AVAILABLE:        { label: 'Tersedia',    color: c.success, bg: c.successBg, border: c.successBorder },
+  ASSIGNED:         { label: 'Dipakai',     color: c.brand,   bg: c.brandLight, border: 'rgba(0,156,207,0.2)' },
+  UNDER_MAINTENANCE:{ label: 'Maintenance', color: c.warning, bg: c.warningBg, border: c.warningBorder },
+  MAINTENANCE:      { label: 'Maintenance', color: c.warning, bg: c.warningBg, border: c.warningBorder },
+  RETIRED:          { label: 'Pensiun',     color: c.neutral, bg: c.neutralBg, border: c.neutralBorder },
+};
+
+function StatusBadge({ status }: { status: string }) {
+  const cfg = STATUS_CONFIG[status] ?? { label: status, color: c.neutral, bg: c.neutralBg, border: c.neutralBorder };
+  return (
+    <span style={{
+      display: 'inline-flex', alignItems: 'center',
+      padding: '2px 10px', borderRadius: 4,
+      fontSize: 12, fontWeight: 600,
+      color: cfg.color, backgroundColor: cfg.bg,
+      border: `1px solid ${cfg.border}`,
+      whiteSpace: 'nowrap',
+    }}>
+      {cfg.label}
+    </span>
+  );
+}
+
+// ─── Status Tabs ──────────────────────────────────────────────────────────────
+const STATUS_TABS = [
+  { key: '', label: 'Semua' },
+  { key: 'AVAILABLE', label: 'Tersedia' },
+  { key: 'ASSIGNED', label: 'Dipakai' },
+  { key: 'UNDER_MAINTENANCE', label: 'Maintenance' },
+  { key: 'RETIRED', label: 'Pensiun' },
+];
+
+// ─── Asset context info panel inside modals ───────────────────────────────────
+function AssetInfoBanner({ asset, accentColor = c.brand }: { asset: any; accentColor?: string }) {
+  if (!asset) return null;
+  return (
+    <div style={{
+      marginBottom: 20, padding: '10px 14px', borderRadius: 6,
+      backgroundColor: `${accentColor}12`, border: `1px solid ${accentColor}30`,
+    }}>
+      <div style={{ fontSize: 11, fontWeight: 700, color: accentColor, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 4 }}>
+        Aset Dipilih
+      </div>
+      <div style={{ fontSize: 14, fontWeight: 600, color: c.textPrimary }}>{asset.model}</div>
+      <div style={{ fontSize: 12, color: c.textMuted, marginTop: 2 }}>{asset.assetTag}</div>
+    </div>
+  );
+}
+
+// ─── renderNotes ──────────────────────────────────────────────────────────────
+function renderNotes(notes: any): string {
+  if (!notes) return '-';
+  if (typeof notes === 'string') {
+    try {
+      const parsed = JSON.parse(notes);
+      if (Array.isArray(parsed)) return parsed.join(', ');
+      if (typeof parsed === 'object') return JSON.stringify(parsed);
+      return String(parsed);
+    } catch { return notes; }
+  }
+  if (Array.isArray(notes)) return notes.join(', ');
+  return JSON.stringify(notes);
+}
+
+// ─── Main Page ────────────────────────────────────────────────────────────────
+export default function AssetsPage() {
+  // ── Modal state ──
+  const [isModalOpen, setIsModalOpen]                     = useState(false);
+  const [isUploadModalOpen, setIsUploadModalOpen]         = useState(false);
+  const [isAssignModalOpen, setIsAssignModalOpen]         = useState(false);
+  const [isReturnModalOpen, setIsReturnModalOpen]         = useState(false);
+  const [isHistoryModalOpen, setIsHistoryModalOpen]       = useState(false);
+  const [isStartMaintModalOpen, setIsStartMaintModalOpen] = useState(false);
+  const [isCompleteMaintModalOpen, setIsCompleteMaintModalOpen] = useState(false);
+  const [isTransferModalOpen, setIsTransferModalOpen]     = useState(false);
+
+  // ── Entity state ──
+  const [editingId, setEditingId]           = useState<string | null>(null);
+  const [uploadingId, setUploadingId]       = useState<string | null>(null);
+  const [activeAsset, setActiveAsset]       = useState<any>(null);
+  const [historyAssetId, setHistoryAssetId] = useState<string | null>(null);
+  const [fileList, setFileList]             = useState<any[]>([]);
+
+  // ── Filter / pagination state ──
+  const [searchText, setSearchText]         = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [page, setPage]                     = useState(1);
+  const [limit, setLimit]                   = useState(10);
+  const [statusFilter, setStatusFilter]     = useState<string>('');
+  const [categoryFilter, setCategoryFilter] = useState<string | undefined>(undefined);
+
+  // ── Export state ──
+  const [exportingExcel, setExportingExcel] = useState(false);
+  const [exportingPdf, setExportingPdf]     = useState(false);
+
+  // ── Forms ──
+  const [form]              = Form.useForm();
+  const [assignForm]        = Form.useForm();
+  const [returnForm]        = Form.useForm();
+  const [startMaintForm]    = Form.useForm();
+  const [completeMaintForm] = Form.useForm();
+  const [transferForm]      = Form.useForm();
+
+  // ── Data hooks ──
+  const { data: assetsData, isLoading, refetch } = useAssets({
+    page,
+    limit,
+    search: debouncedSearch,
+    status: statusFilter || undefined,
+    categoryId: categoryFilter,
+  });
+
+  const assets = assetsData?.data ?? [];
+  const meta   = assetsData?.meta ?? { total: 0, page: 1, limit: 10 };
+
+  React.useEffect(() => {
+    const h = setTimeout(() => {
+      setDebouncedSearch(searchText);
+      setPage(1);
+    }, 500);
+    return () => clearTimeout(h);
+  }, [searchText]);
+
+  const { data: categories,  isLoading: isLoadingCats }      = useCategories();
+  const { data: brands,      isLoading: isLoadingBrands }    = useBrands();
+  const { data: locations,   isLoading: isLoadingLocs }      = useLocations();
+  const { data: vendors,     isLoading: isLoadingVendors }   = useVendors();
+  const { data: employees,   isLoading: isLoadingEmployees } = useEmployees();
+  const { data: assetHistoryData, isLoading: isLoadingHistory } = useAssetById(historyAssetId);
+  const { user } = useAuthStore();
+  const isAdmin = user?.role?.name === 'ADMIN';
+
+  // ── Mutations ──
+  const createMutation        = useCreateAsset();
+  const updateMutation        = useUpdateAsset();
+  const deleteMutation        = useDeleteAsset();
+  const uploadMutation        = useUploadAssetPhoto();
+  const assignMutation        = useAssignAsset();
+  const returnMutation        = useReturnAsset();
+  const startMaintMutation    = useStartMaintenance();
+  const completeMaintMutation = useCompleteMaintenance();
+  const transferMutation      = useTransferAsset();
+
+  // ── Handlers ──
+  const handleOpenModal = (record?: any) => {
+    if (record) {
+      setEditingId(record.id);
+      form.setFieldsValue({
+        name:           record.model,
+        assetTag:       record.assetTag,
+        serialNumber:   record.serialNumber,
+        categoryId:     record.categoryId,
+        brandId:        record.brandId,
+        locationId:     record.locationId,
+        vendorId:       record.vendorId,
+        status:         record.status,
+        purchaseCost:   record.purchasePrice ? Number(record.purchasePrice) : undefined,
+        purchaseDate:   record.purchaseDate  ? dayjs(record.purchaseDate)  : undefined,
+        warrantyExpiry: record.warrantyExpiry ? dayjs(record.warrantyExpiry) : undefined,
+      });
+    } else {
+      setEditingId(null);
+      form.resetFields();
+    }
+    setIsModalOpen(true);
+  };
+
+  const handleCloseModal = () => {
+    setIsModalOpen(false);
+    form.resetFields();
+    setEditingId(null);
+  };
+
+  const handleSubmit = async (values: any) => {
+    const payload = {
+      ...values,
+      purchaseDate:   values.purchaseDate?.toISOString(),
+      warrantyExpiry: values.warrantyExpiry?.toISOString(),
+    };
+    if (editingId) {
+      await updateMutation.mutateAsync({ id: editingId, data: payload });
+    } else {
+      await createMutation.mutateAsync(payload);
+    }
+    handleCloseModal();
+  };
+
+  const handleDelete = async (id: string) => { await deleteMutation.mutateAsync(id); };
+
+  const handleOpenUploadModal = (id: string) => { setUploadingId(id); setFileList([]); setIsUploadModalOpen(true); };
+  const handleUploadSubmit = async () => {
+    if (!fileList.length) { message.error('Pilih foto terlebih dahulu'); return; }
+    await uploadMutation.mutateAsync({ id: uploadingId as string, file: fileList[0].originFileObj });
+    setIsUploadModalOpen(false);
+  };
+
+  const handleOpenAssignModal  = (r: any) => { setActiveAsset(r); assignForm.resetFields();  setIsAssignModalOpen(true);  };
+  const handleAssignSubmit     = async (v: any) => { await assignMutation.mutateAsync({ id: activeAsset.id, employeeId: v.employeeId, notes: v.notes }); setIsAssignModalOpen(false); };
+
+  const handleOpenReturnModal  = (r: any) => { setActiveAsset(r); returnForm.resetFields();  setIsReturnModalOpen(true);  };
+  const handleReturnSubmit     = async (v: any) => { await returnMutation.mutateAsync({ id: activeAsset.id, notes: v.notes }); setIsReturnModalOpen(false); };
+
+  const handleOpenTransferModal = (r: any) => { setActiveAsset(r); transferForm.resetFields(); setIsTransferModalOpen(true); };
+  const handleTransferSubmit    = async (v: any) => { await transferMutation.mutateAsync({ id: activeAsset.id, newEmployeeId: v.newEmployeeId, reason: v.reason }); setIsTransferModalOpen(false); };
+
+  const handleOpenHistoryModal  = (r: any) => { setActiveAsset(r); setHistoryAssetId(r.id); setIsHistoryModalOpen(true); };
+  const handleCloseHistoryModal = () => { setIsHistoryModalOpen(false); setHistoryAssetId(null); };
+
+  const handleOpenStartMaintModal    = (r: any) => { setActiveAsset(r); startMaintForm.resetFields(); setIsStartMaintModalOpen(true); };
+  const handleStartMaintSubmit       = async (v: any) => {
+    await startMaintMutation.mutateAsync({ id: activeAsset.id, data: { vendorId: v.vendorId, startDate: v.startDate.toISOString(), notes: v.notes } });
+    setIsStartMaintModalOpen(false);
+  };
+
+  const handleOpenCompleteMaintModal = (r: any) => { setActiveAsset(r); completeMaintForm.resetFields(); setIsCompleteMaintModalOpen(true); };
+  const handleCompleteMaintSubmit    = async (v: any) => {
+    await completeMaintMutation.mutateAsync({ id: activeAsset.id, data: { endDate: v.endDate.toISOString(), cost: v.cost, notes: v.notes } });
+    setIsCompleteMaintModalOpen(false);
+  };
+
+  // ── Export ──
+  const prepareExportData = () => assets.map((item: any) => ({
+    'Asset Tag':    String(item.assetTag || '-'),
+    'Nama Aset':    String(item.model || '-'),
+    'Kategori':     String(item.category?.name || '-'),
+    'Merk':         String(item.brand?.name || '-'),
+    'Lokasi':       String(item.location?.name || '-'),
+    'Status':       String(STATUS_CONFIG[item.status]?.label ?? item.status),
+    'Dipinjam Oleh': String(item.status === 'ASSIGNED' && item.assignedTo?.user?.fullName ? item.assignedTo.user.fullName : '-'),
+    'Tanggal Beli': String(item.purchaseDate ? dayjs(item.purchaseDate).format('YYYY-MM-DD') : '-'),
+  }));
+
+  const handleExportExcel = async () => {
+    setExportingExcel(true);
+    try {
+      const XLSX = await import('xlsx');
+      const ws = XLSX.utils.json_to_sheet(prepareExportData());
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Assets');
+      XLSX.writeFile(wb, `Laporan_Aset_${dayjs().format('YYYY-MM-DD')}.xlsx`);
+      message.success('File Excel berhasil diunduh');
+    } catch { message.error('Gagal mengekspor file Excel'); }
+    finally { setExportingExcel(false); }
+  };
+
+  const handleExportPdf = async () => {
+    setExportingPdf(true);
+    try {
+      const { default: jsPDF }    = await import('jspdf');
+      const { default: autoTable } = await import('jspdf-autotable');
+      const doc = new jsPDF();
+      doc.setFontSize(16); doc.text('Laporan Inventaris Aset IT', 14, 20);
+      doc.setFontSize(10); doc.setTextColor(100);
+      doc.text(`Dicetak: ${dayjs().format('DD MMM YYYY, HH:mm')}`, 14, 28);
+      const data = prepareExportData();
+      autoTable(doc, {
+        head: [data.length > 0 ? Object.keys(data[0]) : []],
+        body: data.map((r: Record<string, string>) => Object.values(r)),
+        startY: 34, theme: 'striped',
+        styles: { fontSize: 8, cellPadding: 2 },
+        headStyles: { fillColor: [0, 156, 207] },
+      });
+      doc.save(`Laporan_Aset_${dayjs().format('YYYY-MM-DD')}.pdf`);
+      message.success('File PDF berhasil diunduh');
+    } catch (e) { console.error(e); message.error('Gagal mengekspor file PDF.'); }
+    finally { setExportingPdf(false); }
+  };
+
+  // ── Reset filters ──
+  const handleResetFilters = () => {
+    setSearchText('');
+    setDebouncedSearch('');
+    setStatusFilter('');
+    setCategoryFilter(undefined);
+    setPage(1);
+  };
+
+  // ── Status tab change ──
+  const handleStatusTabChange = (key: string) => {
+    setStatusFilter(key);
+    setPage(1);
+  };
+
+  // ── Row action menu builder ──
+  const buildRowActions = (record: any) => {
+    const moreItems: any[] = [
+      { key: 'history',    label: 'Riwayat',        icon: <ClockCircleOutlined />, onClick: () => handleOpenHistoryModal(record) },
+      { key: 'upload',     label: 'Upload Foto',     icon: <PictureOutlined />,    onClick: () => handleOpenUploadModal(record.id) },
+      { key: 'edit',       label: 'Edit Aset',       icon: <EditOutlined />,       onClick: () => handleOpenModal(record) },
+    ];
+    if (isAdmin) {
+      moreItems.push({ type: 'divider' });
+      moreItems.push({
+        key: 'delete',
+        label: (
+          <Popconfirm
+            title={`Hapus aset '${record.assetTag}'?`}
+            description="Tindakan ini tidak dapat dibatalkan."
+            onConfirm={() => handleDelete(record.id)}
+            okText="Ya, Hapus" cancelText="Batal"
+            okButtonProps={{ danger: true }}
+          >
+            <span style={{ color: c.danger }}>Hapus Aset</span>
+          </Popconfirm>
+        ),
+        icon: <DeleteOutlined style={{ color: c.danger }} />,
+      });
+    }
+
+    const primaryActions = [];
+    if (record.status === 'AVAILABLE') {
+      primaryActions.push(
+        <Button
+          key="assign" size="small" type="primary"
+          style={{ backgroundColor: c.brand, borderColor: c.brand }}
+          icon={<UserAddOutlined />}
+          onClick={() => handleOpenAssignModal(record)}
+        >Assign</Button>
+      );
+    }
+    if (record.status === 'ASSIGNED') {
+      primaryActions.push(
+        <Button
+          key="return" size="small"
+          style={{ backgroundColor: c.warning, borderColor: c.warning, color: '#fff' }}
+          icon={<RollbackOutlined />}
+          onClick={() => handleOpenReturnModal(record)}
+        >Return</Button>
+      );
+      primaryActions.push(
+        <Button
+          key="transfer" size="small"
+          style={{ backgroundColor: c.purple, borderColor: c.purple, color: '#fff' }}
+          icon={<SwapOutlined />}
+          onClick={() => handleOpenTransferModal(record)}
+        >Transfer</Button>
+      );
+    }
+    if (record.status === 'AVAILABLE' || record.status === 'ASSIGNED') {
+      moreItems.unshift({
+        key: 'maintenance',
+        label: 'Mulai Maintenance',
+        icon: <ToolOutlined style={{ color: c.warning }} />,
+        onClick: () => handleOpenStartMaintModal(record),
+      });
+    }
+    if (record.status === 'UNDER_MAINTENANCE') {
+      primaryActions.push(
+        <Button
+          key="complete-maint" size="small" type="primary"
+          style={{ backgroundColor: c.success, borderColor: c.success }}
+          icon={<CheckCircleOutlined />}
+          onClick={() => handleOpenCompleteMaintModal(record)}
+        >Selesai Servis</Button>
+      );
+    }
+
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap' }}>
+        {primaryActions}
+        <Dropdown menu={{ items: moreItems }} trigger={['click']} placement="bottomRight">
+          <Button size="small" type="text" icon={<MoreOutlined />} style={{ color: c.textMuted }} />
+        </Dropdown>
+      </div>
+    );
+  };
+
+  // ── Table columns ──
+  const columns = React.useMemo(() => [
+    {
+      title: 'Asset Tag',
+      dataIndex: 'assetTag',
+      key: 'assetTag',
+      width: 130,
+      render: (v: string) => (
+        <span style={{ fontFamily: 'monospace', fontSize: 13, fontWeight: 600, color: c.textPrimary }}>{v}</span>
+      ),
+    },
+    {
+      title: 'Nama Aset',
+      dataIndex: 'model',
+      key: 'model',
+      ellipsis: true,
+      render: (v: string) => (
+        <span style={{ fontWeight: 500, color: c.textPrimary }}>{v}</span>
+      ),
+    },
+    {
+      title: 'Kategori',
+      key: 'category',
+      width: 120,
+      responsive: ['md'] as any[],
+      render: (record: any) => (
+        <span style={{ color: c.textSecondary, fontSize: 13 }}>{record.category?.name ?? '-'}</span>
+      ),
+    },
+    {
+      title: 'Merk',
+      key: 'brand',
+      width: 110,
+      responsive: ['lg'] as any[],
+      render: (record: any) => (
+        <span style={{ color: c.textSecondary, fontSize: 13 }}>{record.brand?.name ?? '-'}</span>
+      ),
+    },
+    {
+      title: 'Lokasi',
+      key: 'location',
+      width: 130,
+      responsive: ['lg'] as any[],
+      render: (record: any) => (
+        <span style={{ color: c.textSecondary, fontSize: 13 }}>{record.location?.name ?? '-'}</span>
+      ),
+    },
+    {
+      title: 'Status',
+      key: 'status',
+      width: 120,
+      render: (record: any) => <StatusBadge status={record.status} />,
+    },
+    {
+      title: 'Dipinjam Oleh',
+      key: 'assignedTo',
+      width: 150,
+      responsive: ['sm'] as any[],
+      render: (record: any) => (
+        <span style={{ color: c.textSecondary, fontSize: 13 }}>
+          {record.status === 'ASSIGNED' && record.assignedTo?.user?.fullName
+            ? record.assignedTo.user.fullName
+            : <span style={{ color: c.textMuted }}>—</span>}
+        </span>
+      ),
+    },
+    {
+      title: 'Aksi',
+      key: 'action',
+      width: 200,
+      render: (_: any, record: any) => buildRowActions(record),
+    },
+  ], [isAdmin]);
+
+  // ── Group Data by Category ──
+  const groupedAssets = React.useMemo(() => {
+    const groups: Record<string, any[]> = {};
+    assets.forEach((asset: any) => {
+      const catName = asset.category?.name || 'Lainnya / Tanpa Kategori';
+      if (!groups[catName]) groups[catName] = [];
+      groups[catName].push(asset);
+    });
+    return groups;
+  }, [assets]);
+
+  const collapseItems = React.useMemo(() => {
+    return Object.entries(groupedAssets).map(([catName, items]) => ({
+      key: catName,
+      label: (
+        <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
+          <span style={{ fontWeight: 600, color: c.textPrimary, fontSize: 14 }}>{catName}</span>
+          <span style={{ color: c.textMuted, fontSize: 13, marginRight: 16 }}>{items.length} aset di halaman ini</span>
+        </div>
+      ),
+      children: (
+        <Table
+          columns={columns}
+          dataSource={items}
+          rowKey="id"
+          scroll={{ x: 900 }}
+          size="small"
+          pagination={false}
+          rowClassName={() => 'asset-table-row'}
+          style={{ margin: '-12px -16px -16px -16px' }}
+        />
+      ),
+      style: { marginBottom: 16, border: `1px solid ${c.border}`, borderRadius: 8, overflow: 'hidden', backgroundColor: c.white },
+    }));
+  }, [groupedAssets, columns]);
+
+  // ─────────────────────────────────────────────────────────────────────────────
+  // RENDER
+  // ─────────────────────────────────────────────────────────────────────────────
+  return (
+    <div style={{ fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>
+
+      {/* ── Page Header ── */}
+      <div style={{
+        display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between',
+        marginBottom: 20, flexWrap: 'wrap', gap: 12,
+      }}>
+        <div>
+          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700, color: c.textPrimary, lineHeight: '1.3' }}>
+            Manajemen Aset IT
+          </h2>
+          <p style={{ margin: '4px 0 0', fontSize: 13, color: c.textMuted }}>
+            Kelola inventaris perangkat, penempatan, status, dan riwayat aset.
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <Dropdown
+            menu={{
+              items: [
+                { key: 'excel', label: 'Export Excel', icon: <FileExcelOutlined style={{ color: '#16a34a' }} />, onClick: handleExportExcel },
+                { key: 'pdf',   label: 'Export PDF',   icon: <FilePdfOutlined   style={{ color: '#dc2626' }} />, onClick: handleExportPdf },
+              ]
+            }}
+          >
+            <Button icon={<ExportOutlined />} loading={exportingExcel || exportingPdf}>
+              Export <DownOutlined />
+            </Button>
+          </Dropdown>
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            style={{ backgroundColor: c.brand, borderColor: c.brand }}
+            onClick={() => handleOpenModal()}
+          >
+            Tambah Aset
+          </Button>
+        </div>
+      </div>
+
+      {/* ── Table Card ── */}
+      <div style={{ backgroundColor: c.white, border: `1px solid ${c.border}`, borderRadius: 8, overflow: 'hidden' }}>
+
+        {/* Status Tabs */}
+        <div style={{ borderBottom: `1px solid ${c.border}`, paddingLeft: 4 }}>
+          <div style={{ display: 'flex', overflow: 'auto' }}>
+            {STATUS_TABS.map(tab => {
+              const isActive = statusFilter === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  onClick={() => handleStatusTabChange(tab.key)}
+                  style={{
+                    padding: '12px 20px',
+                    fontSize: 13, fontWeight: isActive ? 600 : 500,
+                    color: isActive ? c.brand : c.textSecondary,
+                    backgroundColor: 'transparent',
+                    border: 'none',
+                    borderBottom: isActive ? `2px solid ${c.brand}` : '2px solid transparent',
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                    transition: 'color 0.15s, border-color 0.15s',
+                  }}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Toolbar */}
+        <div style={{
+          padding: '16px 20px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 12,
+          flexWrap: 'wrap',
+          borderBottom: `1px solid ${c.border}`,
+        }}>
+          <Input
+            placeholder="Cari nama aset atau asset tag..."
+            prefix={<SearchOutlined style={{ color: c.textMuted }} />}
+            value={searchText}
+            onChange={e => setSearchText(e.target.value)}
+            allowClear
+            style={{ width: 280 }}
+          />
+          <Select
+            style={{ width: 160 }}
+            placeholder="Filter Kategori"
+            allowClear
+            loading={isLoadingCats}
+            value={categoryFilter}
+            onChange={val => { setCategoryFilter(val); setPage(1); }}
+          >
+            {categories?.map((c: any) => <Option key={c.id} value={c.id}>{c.name}</Option>)}
+          </Select>
+          {(searchText || categoryFilter) && (
+            <Button
+              type="text"
+              icon={<ReloadOutlined />}
+              onClick={handleResetFilters}
+              style={{ color: c.textMuted }}
+            >
+              Reset
+            </Button>
+          )}
+          <div style={{ marginLeft: 'auto', color: c.textMuted, fontSize: 13 }}>
+            {meta.total > 0 && `${meta.total} aset ditemukan`}
+          </div>
+        </div>
+
+        {/* Data Table */}
+        <div style={{ padding: '0 20px 20px', overflowX: 'hidden' }}>
+          {isLoading ? (
+            <div style={{ padding: '24px 0' }}>
+              <Skeleton active paragraph={{ rows: 8 }} />
+            </div>
+          ) : assets.length === 0 ? (
+            <Empty
+              description={
+                debouncedSearch || statusFilter || categoryFilter
+                  ? 'Tidak ada aset yang sesuai dengan filter yang dipilih.'
+                  : 'Belum ada data aset. Klik "Tambah Aset" untuk memulai.'
+              }
+              style={{ padding: '48px 0' }}
+            />
+          ) : (
+            <>
+              <Collapse
+                items={collapseItems}
+                defaultActiveKey={Object.keys(groupedAssets)}
+                ghost
+                expandIcon={({ isActive }) => <CaretRightOutlined rotate={isActive ? 90 : 0} style={{ color: c.textMuted }} />}
+                style={{ marginTop: 16 }}
+              />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16, borderTop: `1px solid ${c.border}`, paddingTop: 16 }}>
+                <Pagination
+                  current={page}
+                  pageSize={limit}
+                  total={meta.total}
+                  showSizeChanger
+                  pageSizeOptions={['10', '25', '50']}
+                  showTotal={(total) => `Total ${total} aset secara keseluruhan`}
+                  onChange={(p, s) => {
+                    setPage(p || 1);
+                    setLimit(s || 10);
+                  }}
+                />
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* ══════════════════════════ MODALS ══════════════════════════ */}
+
+      {/* Tambah / Edit Aset */}
+      <Modal
+        title={editingId ? 'Edit Aset' : 'Tambah Aset Baru'}
+        open={isModalOpen}
+        onCancel={handleCloseModal}
+        footer={null}
+        width={760}
+        destroyOnClose
+      >
+        <Form form={form} layout="vertical" onFinish={handleSubmit} style={{ marginTop: 8 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 24px' }}>
+            <Form.Item name="name"         label="Nama Aset (Model)"     rules={[{ required: true, message: 'Wajib diisi' }]}><Input /></Form.Item>
+            <Form.Item name="assetTag"     label="Asset Tag"             rules={[{ required: true, message: 'Wajib diisi' }]}><Input /></Form.Item>
+            <Form.Item name="serialNumber" label="Serial Number"         rules={[{ required: true, message: 'Wajib diisi' }]}><Input /></Form.Item>
+            <Form.Item name="categoryId"   label="Kategori"              rules={[{ required: true, message: 'Wajib diisi' }]}>
+              <Select loading={isLoadingCats} placeholder="Pilih Kategori">
+                {categories?.map((c: any) => <Option key={c.id} value={c.id}>{c.name}</Option>)}
+              </Select>
+            </Form.Item>
+            <Form.Item name="brandId"      label="Merk"                  rules={[{ required: true, message: 'Wajib diisi' }]}>
+              <Select loading={isLoadingBrands} placeholder="Pilih Merk">
+                {brands?.map((b: any) => <Option key={b.id} value={b.id}>{b.name}</Option>)}
+              </Select>
+            </Form.Item>
+            <Form.Item name="locationId"   label="Lokasi"                rules={[{ required: true, message: 'Wajib diisi' }]}>
+              <Select loading={isLoadingLocs} placeholder="Pilih Lokasi">
+                {locations?.map((l: any) => <Option key={l.id} value={l.id}>{l.name}</Option>)}
+              </Select>
+            </Form.Item>
+            <Form.Item name="vendorId"     label="Vendor (Opsional)">
+              <Select loading={isLoadingVendors} placeholder="Pilih Vendor" allowClear>
+                {vendors?.map((v: any) => <Option key={v.id} value={v.id}>{v.name}</Option>)}
+              </Select>
+            </Form.Item>
+            <Form.Item name="status"       label="Status"                rules={[{ required: true, message: 'Wajib diisi' }]}>
+              <Select placeholder="Pilih Status">
+                <Option value="AVAILABLE">Tersedia</Option>
+                <Option value="ASSIGNED">Dipakai</Option>
+                <Option value="UNDER_MAINTENANCE">Maintenance</Option>
+                <Option value="RETIRED">Pensiun</Option>
+              </Select>
+            </Form.Item>
+            <Form.Item name="purchaseDate"   label="Tanggal Beli"><DatePicker style={{ width: '100%' }} format="YYYY-MM-DD" /></Form.Item>
+            <Form.Item name="warrantyExpiry" label="Expired Garansi">    <DatePicker style={{ width: '100%' }} format="YYYY-MM-DD" /></Form.Item>
+            <Form.Item name="purchaseCost"   label="Harga Beli">
+              <InputNumber
+                style={{ width: '100%' }}
+                prefix="Rp"
+                formatter={(v: number | string | undefined) => `${v ?? ''}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
+              />
+            </Form.Item>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
+            <Button onClick={handleCloseModal}>Batal</Button>
+            <Button
+              type="primary" htmlType="submit"
+              loading={createMutation.isPending || updateMutation.isPending}
+              style={{ backgroundColor: c.brand, borderColor: c.brand }}
+            >
+              {editingId ? 'Simpan Perubahan' : 'Tambah Aset'}
+            </Button>
+          </div>
+        </Form>
+      </Modal>
+
+      {/* Upload Foto */}
+      <Modal
+        title="Upload Foto Aset"
+        open={isUploadModalOpen}
+        onCancel={() => setIsUploadModalOpen(false)}
+        onOk={handleUploadSubmit}
+        confirmLoading={uploadMutation.isPending}
+        okText="Upload"
+        okButtonProps={{ style: { backgroundColor: c.brand, borderColor: c.brand } }}
+        destroyOnClose
+      >
+        <Upload
+          beforeUpload={() => false}
+          maxCount={1}
+          fileList={fileList}
+          onChange={({ fileList }) => setFileList(fileList)}
+          accept="image/jpeg,image/png,image/jpg"
+        >
+          <Button icon={<UploadOutlined />}>Pilih Foto (Maks. 5MB)</Button>
+        </Upload>
+      </Modal>
+
+      {/* Assign Aset */}
+      <Modal title="Assign Aset ke Karyawan" open={isAssignModalOpen} onCancel={() => setIsAssignModalOpen(false)} footer={null} destroyOnClose>
+        <Form form={assignForm} layout="vertical" onFinish={handleAssignSubmit}>
+          <AssetInfoBanner asset={activeAsset} accentColor={c.brand} />
+          <Form.Item name="employeeId" label="Karyawan" rules={[{ required: true, message: 'Wajib pilih karyawan' }]}>
+            <Select loading={isLoadingEmployees} placeholder="Pilih Karyawan" showSearch optionFilterProp="children">
+              {employees?.map((emp: any) => (
+                <Option key={emp.id} value={emp.id}>{emp.user?.fullName} — {emp.department?.name}</Option>
+              ))}
+            </Select>
+          </Form.Item>
+          <Form.Item name="notes" label="Catatan (Opsional)">
+            <Input.TextArea placeholder="Contoh: Untuk pekerjaan harian" rows={3} />
+          </Form.Item>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button onClick={() => setIsAssignModalOpen(false)}>Batal</Button>
+            <Button type="primary" htmlType="submit" loading={assignMutation.isPending} style={{ backgroundColor: c.brand, borderColor: c.brand }}>
+              Konfirmasi Assign
+            </Button>
+          </div>
+        </Form>
+      </Modal>
+
+      {/* Return Aset */}
+      <Modal title="Kembalikan Aset" open={isReturnModalOpen} onCancel={() => setIsReturnModalOpen(false)} footer={null} destroyOnClose>
+        <Form form={returnForm} layout="vertical" onFinish={handleReturnSubmit}>
+          <AssetInfoBanner asset={activeAsset} accentColor={c.warning} />
+          {activeAsset?.assignedTo?.user?.fullName && (
+            <p style={{ marginTop: -8, marginBottom: 16, fontSize: 13, color: c.textMuted }}>
+              Saat ini dipinjam oleh: <strong style={{ color: c.textPrimary }}>{activeAsset.assignedTo.user.fullName}</strong>
+            </p>
+          )}
+          <Form.Item name="notes" label="Catatan Pengembalian (Opsional)">
+            <Input.TextArea placeholder="Kondisi aset, kelengkapan, dll." rows={3} />
+          </Form.Item>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button onClick={() => setIsReturnModalOpen(false)}>Batal</Button>
+            <Button
+              htmlType="submit" loading={returnMutation.isPending}
+              style={{ backgroundColor: c.warning, borderColor: c.warning, color: '#fff' }}
+            >Konfirmasi Return</Button>
+          </div>
+        </Form>
+      </Modal>
+
+      {/* Transfer Aset */}
+      <Modal title="Transfer Aset" open={isTransferModalOpen} onCancel={() => setIsTransferModalOpen(false)} footer={null} destroyOnClose>
+        <Form form={transferForm} layout="vertical" onFinish={handleTransferSubmit}>
+          <AssetInfoBanner asset={activeAsset} accentColor={c.purple} />
+          {activeAsset?.assignedTo?.user?.fullName && (
+            <p style={{ marginTop: -8, marginBottom: 16, fontSize: 13, color: c.textMuted }}>
+              Saat ini dipinjam oleh: <strong style={{ color: c.textPrimary }}>{activeAsset.assignedTo.user.fullName}</strong>
+            </p>
+          )}
+          <Form.Item name="newEmployeeId" label="Karyawan Tujuan" rules={[{ required: true, message: 'Wajib pilih karyawan tujuan' }]}>
+            <Select loading={isLoadingEmployees} placeholder="Pilih Karyawan Tujuan" showSearch optionFilterProp="children">
+              {employees?.map((emp: any) => (
+                <Option key={emp.id} value={emp.id} disabled={activeAsset?.assignedTo?.id === emp.id}>
+                  {emp.user.fullName} {activeAsset?.assignedTo?.id === emp.id ? '(Peminjam saat ini)' : ''}
+                </Option>
+              ))}
+            </Select>
+          </Form.Item>
+          <Form.Item name="reason" label="Alasan Transfer (Opsional)">
+            <Input.TextArea placeholder="Contoh: Pemindahan divisi" rows={3} />
+          </Form.Item>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button onClick={() => setIsTransferModalOpen(false)}>Batal</Button>
+            <Button
+              type="primary" htmlType="submit" loading={transferMutation.isPending}
+              style={{ backgroundColor: c.purple, borderColor: c.purple }}
+            >Konfirmasi Transfer</Button>
+          </div>
+        </Form>
+      </Modal>
+
+      {/* Riwayat Aset */}
+      <Modal
+        title={`Riwayat Aset — ${activeAsset?.model ?? ''}`}
+        open={isHistoryModalOpen} onCancel={handleCloseHistoryModal}
+        footer={null} width={620} destroyOnClose
+      >
+        {isLoadingHistory ? (
+          <Skeleton active paragraph={{ rows: 6 }} style={{ padding: 8 }} />
+        ) : (
+          <Tabs defaultActiveKey="1" items={[
+            {
+              key: '1', label: 'Riwayat Assignment',
+              children: assetHistoryData?.assignments?.length > 0 ? (
+                <Timeline style={{ marginTop: 16 }}>
+                  {assetHistoryData.assignments.map((a: any) => (
+                    <Timeline.Item key={a.id} color={a.returnedDate ? 'green' : 'blue'}>
+                      <div style={{ fontWeight: 600, color: c.textPrimary }}>
+                        {a.employee?.user?.fullName ?? 'Unknown'}
+                      </div>
+                      <div style={{ fontSize: 12, color: c.textMuted, marginTop: 4 }}>
+                        Pinjam: {dayjs(a.assignedDate).format('DD MMM YYYY, HH:mm')}
+                      </div>
+                      <div style={{ fontSize: 12, color: c.textMuted }}>
+                        Kembali: {a.returnedDate ? dayjs(a.returnedDate).format('DD MMM YYYY, HH:mm') : <Tag color="processing">Sedang Dipinjam</Tag>}
+                      </div>
+                      {a.notes && (
+                        <div style={{ marginTop: 6, padding: '6px 10px', backgroundColor: c.bg, borderRadius: 4, fontSize: 12, color: c.textSecondary }}>
+                          {a.notes}
+                        </div>
+                      )}
+                    </Timeline.Item>
+                  ))}
+                </Timeline>
+              ) : <Empty description="Belum ada riwayat peminjaman." style={{ padding: '32px 0' }} />
+            },
+            {
+              key: '2', label: 'Riwayat Maintenance',
+              children: assetHistoryData?.maintenance?.length > 0 ? (
+                <Timeline style={{ marginTop: 16 }}>
+                  {assetHistoryData.maintenance.map((m: any) => (
+                    <Timeline.Item key={m.id} color={m.status === 'COMPLETED' ? 'green' : 'orange'}>
+                      <div style={{ fontWeight: 600, color: c.textPrimary }}>{m.vendor?.name ?? 'Internal'}</div>
+                      <div style={{ fontSize: 12, color: c.textMuted, marginTop: 4 }}>
+                        Mulai: {dayjs(m.maintenanceDate).format('DD MMM YYYY')}
+                      </div>
+                      <div style={{ fontSize: 12, color: c.textMuted }}>
+                        Selesai: {m.completionDate ? dayjs(m.completionDate).format('DD MMM YYYY') : <Tag color="warning">Sedang Servis</Tag>}
+                      </div>
+                      {m.cost != null && (
+                        <div style={{ fontSize: 12, color: c.textMuted }}>
+                          Biaya: {new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(Number(m.cost))}
+                        </div>
+                      )}
+                      {m.problemDesc && (
+                        <div style={{ marginTop: 6, padding: '6px 10px', backgroundColor: c.warningBg, borderRadius: 4, fontSize: 12 }}>
+                          <strong>Masalah:</strong> {renderNotes(m.problemDesc)}
+                        </div>
+                      )}
+                      {m.actionTaken && (
+                        <div style={{ marginTop: 4, padding: '6px 10px', backgroundColor: c.successBg, borderRadius: 4, fontSize: 12 }}>
+                          <strong>Hasil Servis:</strong> {renderNotes(m.actionTaken)}
+                        </div>
+                      )}
+                    </Timeline.Item>
+                  ))}
+                </Timeline>
+              ) : <Empty description="Belum ada riwayat maintenance." style={{ padding: '32px 0' }} />
+            }
+          ]} />
+        )}
+      </Modal>
+
+      {/* Mulai Maintenance */}
+      <Modal title="Mulai Maintenance Aset" open={isStartMaintModalOpen} onCancel={() => setIsStartMaintModalOpen(false)} footer={null} destroyOnClose>
+        <Form form={startMaintForm} layout="vertical" onFinish={handleStartMaintSubmit}>
+          <AssetInfoBanner asset={activeAsset} accentColor={c.warning} />
+          <Form.Item name="vendorId" label="Vendor Servis (Opsional)">
+            <Select loading={isLoadingVendors} placeholder="Pilih Vendor" allowClear>
+              {vendors?.map((v: any) => <Option key={v.id} value={v.id}>{v.name}</Option>)}
+            </Select>
+          </Form.Item>
+          <Form.Item name="startDate" label="Tanggal Mulai" rules={[{ required: true, message: 'Wajib diisi' }]}>
+            <DatePicker style={{ width: '100%' }} format="YYYY-MM-DD" />
+          </Form.Item>
+          <Form.Item name="notes" label="Masalah / Kerusakan" rules={[{ required: true, message: 'Wajib diisi' }]}>
+            <Input.TextArea placeholder="Contoh: Layar berkedip, baterai drop, dll." rows={3} />
+          </Form.Item>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button onClick={() => setIsStartMaintModalOpen(false)}>Batal</Button>
+            <Button
+              type="primary" htmlType="submit" loading={startMaintMutation.isPending}
+              style={{ backgroundColor: c.warning, borderColor: c.warning }}
+            >Simpan</Button>
+          </div>
+        </Form>
+      </Modal>
+
+      {/* Selesaikan Maintenance */}
+      <Modal title="Selesaikan Maintenance" open={isCompleteMaintModalOpen} onCancel={() => setIsCompleteMaintModalOpen(false)} footer={null} destroyOnClose>
+        <Form form={completeMaintForm} layout="vertical" onFinish={handleCompleteMaintSubmit}>
+          <AssetInfoBanner asset={activeAsset} accentColor={c.success} />
+          <Form.Item
+            name="endDate" label="Tanggal Selesai"
+            rules={[{ required: true, message: 'Wajib diisi' }, ({ }) => ({
+              validator(_, value) {
+                if (!value || value.isAfter(dayjs('1900-01-01'))) return Promise.resolve();
+                return Promise.reject(new Error('Tanggal tidak valid'));
+              },
+            })]}
+          >
+            <DatePicker style={{ width: '100%' }} format="YYYY-MM-DD" />
+          </Form.Item>
+          <Form.Item name="cost" label="Biaya Perbaikan (Opsional)">
+            <InputNumber
+              style={{ width: '100%' }} prefix="Rp"
+              formatter={v => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, '.')}
+              parser={v => v!.replace(/\$\s?|(\.*)/g, '')}
+            />
+          </Form.Item>
+          <Form.Item name="notes" label="Catatan / Hasil Perbaikan (Opsional)">
+            <Input.TextArea placeholder="Contoh: LCD sudah diganti, RAM ditambah." rows={3} />
+          </Form.Item>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button onClick={() => setIsCompleteMaintModalOpen(false)}>Batal</Button>
+            <Button
+              htmlType="submit" loading={completeMaintMutation.isPending}
+              style={{ backgroundColor: c.success, borderColor: c.success, color: '#fff' }}
+            >Konfirmasi Selesai</Button>
+          </div>
+        </Form>
+      </Modal>
+
+    </div>
+  );
+}

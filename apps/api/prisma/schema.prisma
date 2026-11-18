@@ -1,0 +1,288 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// 1. ENUMS
+// ============================================
+enum AssetCondition { 
+  NEW 
+  GOOD 
+  FAIR 
+  POOR 
+  DAMAGED 
+}
+enum AssetStatus { 
+  AVAILABLE 
+  ASSIGNED 
+  UNDER_MAINTENANCE 
+  DAMAGED 
+  LOST 
+  RETIRED 
+}
+enum MaintenanceStatus { 
+  PENDING 
+  IN_PROGRESS 
+  COMPLETED 
+  CANCELLED 
+}
+enum HistoryActionType { 
+  CREATED 
+  UPDATED 
+  ASSIGNED 
+  UNASSIGNED 
+  TRANSFERRED 
+  MAINTENANCE_STARTED 
+  MAINTENANCE_COMPLETED 
+  STATUS_CHANGED 
+  RETIRED 
+  RESTORED 
+}
+
+// ============================================
+// 2. AUTHENTICATION
+// ============================================
+model Role {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  description String?
+  permissions Json     
+  users       User[]
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  @@map("roles")
+}
+
+model User {
+  id            String     @id @default(uuid())
+  email         String     @unique
+  password      String
+  fullName      String     @map("full_name")
+  roleId        String     @map("role_id")
+  role          Role       @relation(fields: [roleId], references: [id])
+  isActive      Boolean    @default(true) @map("is_active")
+  lastLoginAt   DateTime?  @map("last_login_at")
+  employee      Employee?
+  auditLogs     AuditLog[]
+  createdAt     DateTime   @default(now()) @map("created_at")
+  updatedAt     DateTime   @updatedAt @map("updated_at")
+  @@map("users")
+}
+
+// ============================================
+// 3. MASTER DATA
+// ============================================
+model Department {
+  id          String     @id @default(uuid())
+  name        String     @unique
+  description String?
+  employees   Employee[]
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+  @@map("departments")
+}
+
+model Location {
+  id          String     @id @default(uuid())
+  name        String     @unique
+  address     String?
+  assets      Asset[]
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+  @@map("locations")
+}
+
+model AssetCategory {
+  id          String  @id @default(uuid())
+  name        String  @unique
+  description String?
+  assets      Asset[]
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  @@map("asset_categories")
+}
+
+model Brand {
+  id        String  @id @default(uuid())
+  name      String  @unique
+  assets    Asset[]
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  @@map("brands")
+}
+
+model Vendor {
+  id          String  @id @default(uuid())
+  name        String  @unique
+  contactInfo Json?   @map("contact_info")
+  assets      Asset[]
+  maintenanceRecords MaintenanceRecord[]
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  @@map("vendors")
+}
+
+// ============================================
+// 4. EMPLOYEE
+// ============================================
+model Employee {
+  id           String     @id @default(uuid())
+  userId       String     @unique @map("user_id")
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  employeeCode String     @unique @map("employee_code")
+  departmentId String     @map("department_id")
+  department   Department @relation(fields: [departmentId], references: [id])
+  position     String?
+  phone        String?
+  assignedAssets Asset[]    @relation("AssetAssignedTo")
+  assignments  AssetAssignment[]
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+  @@map("employees")
+}
+
+// ============================================
+// 5. ASSET (CORE)
+// ============================================
+model Asset {
+  id              String          @id @default(uuid())
+  assetTag        String          @unique @map("asset_tag")
+  serialNumber    String          @unique @map("serial_number")
+  categoryId      String          @map("category_id")
+  category        AssetCategory   @relation(fields: [categoryId], references: [id])
+  brandId         String          @map("brand_id")
+  brand           Brand           @relation(fields: [brandId], references: [id])
+  model           String
+  specifications  Json?
+  purchaseDate    DateTime?       @map("purchase_date")
+  purchasePrice   Decimal?        @map("purchase_price") @db.Decimal(12, 2)
+  warrantyExpiry  DateTime?       @map("warranty_expiry")
+  vendorId        String?         @map("vendor_id")
+  vendor          Vendor?         @relation(fields: [vendorId], references: [id])
+  condition       AssetCondition  @default(NEW)
+  status          AssetStatus     @default(AVAILABLE)
+  locationId      String          @map("location_id")
+  location        Location        @relation(fields: [locationId], references: [id])
+  photoUrl        String?         @map("photo_url")
+  notes           String?
+  createdBy       String          @map("created_by")
+  assignedToId    String?         @map("assigned_to_id")
+  assignedTo      Employee?       @relation("AssetAssignedTo", fields: [assignedToId], references: [id])
+  
+  // Relations
+  assignments     AssetAssignment[]
+  transfers       AssetTransfer[]
+  maintenance     MaintenanceRecord[]
+  histories       AssetHistory[]
+  
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+  deletedAt       DateTime?       @map("deleted_at") // Soft delete
+
+  @@index([status])
+  @@index([categoryId])
+  @@index([locationId])
+  @@index([warrantyExpiry])
+  @@map("assets")
+}
+
+// ============================================
+// 6. ASSET TRACKING & HISTORY
+// ============================================
+model AssetAssignment {
+  id           String   @id @default(uuid())
+  assetId      String   @map("asset_id")
+  asset        Asset    @relation(fields: [assetId], references: [id])
+  employeeId   String   @map("employee_id")
+  employee     Employee @relation(fields: [employeeId], references: [id])
+  assignedDate DateTime @map("assigned_date")
+  returnedDate DateTime? @map("returned_date")
+  assignedBy   String   @map("assigned_by")
+  notes        String?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([assetId])
+  @@index([employeeId])
+  @@map("asset_assignments")
+}
+
+model AssetTransfer {
+  id             String    @id @default(uuid())
+  assetId        String    @map("asset_id")
+  asset          Asset     @relation(fields: [assetId], references: [id])
+  fromEmployeeId String?   @map("from_employee_id")
+  toEmployeeId   String?   @map("to_employee_id")
+  fromLocationId String    @map("from_location_id")
+  toLocationId   String    @map("to_location_id")
+  transferDate   DateTime  @map("transfer_date")
+  reason         String?
+  transferredBy  String    @map("transferred_by")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  @@index([assetId])
+  @@map("asset_transfers")
+}
+
+model MaintenanceRecord {
+  id               String            @id @default(uuid())
+  assetId          String            @map("asset_id")
+  asset            Asset             @relation(fields: [assetId], references: [id])
+  maintenanceDate  DateTime          @map("maintenance_date")
+  problemDesc      String            @map("problem_description")
+  actionTaken      String?           @map("action_taken")
+  technician       String?
+  vendorId         String?           @map("vendor_id")
+  vendor           Vendor?           @relation(fields: [vendorId], references: [id])
+  cost             Decimal?          @db.Decimal(12, 2)
+  status           MaintenanceStatus @default(PENDING)
+  completionDate   DateTime?         @map("completion_date")
+  createdBy        String            @map("created_by")
+  createdAt        DateTime          @default(now()) @map("created_at")
+  updatedAt        DateTime          @updatedAt @map("updated_at")
+
+  @@index([assetId])
+  @@index([status])
+  @@map("maintenance_records")
+}
+
+model AssetHistory {
+  id          String            @id @default(uuid())
+  assetId     String            @map("asset_id")
+  asset       Asset             @relation(fields: [assetId], references: [id])
+  actionType  HistoryActionType @map("action_type")
+  description String
+  changedBy   String            @map("changed_by")
+  metadata    Json?
+  createdAt   DateTime          @default(now()) @map("created_at")
+
+  @@index([assetId])
+  @@index([actionType])
+  @@map("asset_histories")
+}
+
+// ============================================
+// 7. AUDIT LOG
+// ============================================
+model AuditLog {
+  id           String   @id @default(uuid())
+  userId       String?  @map("user_id")
+  user         User?    @relation(fields: [userId], references: [id])
+  action       String
+  resourceType String   @map("resource_type")
+  resourceId   String?  @map("resource_id")
+  oldValues    Json?    @map("old_values")
+  newValues    Json?    @map("new_values")
+  ipAddress    String?  @map("ip_address")
+  userAgent    String?  @map("user_agent")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@index([resourceType, resourceId])
+  @@index([action])
+  @@map("audit_logs")
+}
