@@ -1,6 +1,5 @@
-import { PrismaClient, MaintenanceStatus, AssetStatus } from '@prisma/client';
-
-const prisma = new PrismaClient();
+import { MaintenanceStatus, AssetStatus } from '@prisma/client';
+import prisma from '../prisma/client';
 
 export const getAll = async (query: any = {}) => {
   const { page = 1, limit = 10, search, status, startDate, endDate } = query;

@@ -1,5 +1,5 @@
-import { PrismaClient, AssetStatus, AssetCondition } from '@prisma/client';
-const prisma = new PrismaClient();
+import { AssetStatus, AssetCondition } from '@prisma/client';
+import prisma from '../prisma/client';
 
 export const getAll = async (query: any = {}) => {
   const page = parseInt(query.page as string) || 1;
