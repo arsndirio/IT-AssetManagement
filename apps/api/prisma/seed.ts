@@ -13,7 +13,7 @@ async function main() {
     create: { name: 'ADMIN', description: 'Full system access', permissions: ['ALL'] },
   });
 
-  await prisma.role.upsert({
+  const itStaffRole = await prisma.role.upsert({
     where: { name: 'IT_STAFF' },
     update: {},
     create: { name: 'IT_STAFF', description: 'Manage assets and maintenance', permissions: ['MANAGE_ASSETS', 'MANAGE_MAINTENANCE', 'VIEW_REPORTS'] },
@@ -39,6 +39,24 @@ async function main() {
       password: hashedPassword,
       fullName: 'System Administrator',
       roleId: adminRole.id,
+      isActive: true,
+    },
+  });
+
+  // 2b. Create IT Staff User (Password: Itstaff123!)
+  const itStaffPassword = await bcrypt.hash('Itstaff123!', 10);
+  await prisma.user.upsert({
+    where: { email: 'itstaff@company.com' },
+    update: {
+      password: itStaffPassword,
+      roleId: itStaffRole.id,
+      isActive: true,
+    },
+    create: {
+      email: 'itstaff@company.com',
+      password: itStaffPassword,
+      fullName: 'IT Staff',
+      roleId: itStaffRole.id,
       isActive: true,
     },
   });
@@ -138,7 +156,7 @@ async function main() {
           }
         });
 
-        if (asset.status === 'ASSIGNED') {
+        if (createdAsset.status === 'ASSIGNED') {
           // Check if assignment exists
           const existingAssignment = await prisma.assetAssignment.findFirst({
             where: { assetId: createdAsset.id, employeeId: employee.id, returnedDate: null }
@@ -152,6 +170,27 @@ async function main() {
                 assignedBy: adminUser.id,
                 assignedDate: new Date(new Date().setMonth(new Date().getMonth() - 1)),
                 notes: 'Seeded assignment'
+              }
+            });
+          }
+        }
+
+        if (createdAsset.status === 'UNDER_MAINTENANCE') {
+          const existingMaintenance = await prisma.maintenanceRecord.findFirst({
+            where: { assetId: createdAsset.id, status: 'IN_PROGRESS' }
+          });
+
+          if (!existingMaintenance) {
+            await prisma.maintenanceRecord.create({
+              data: {
+                assetId: createdAsset.id,
+                maintenanceDate: new Date(new Date().setDate(new Date().getDate() - 3)),
+                problemDesc: asset.assetTag === 'AST-2024-007'
+                  ? 'Baterai cepat habis dan port charger longgar'
+                  : 'Panel layar berkedip dan terdapat dead pixel',
+                technician: 'Tim IT Support',
+                status: 'IN_PROGRESS',
+                createdBy: adminUser.id,
               }
             });
           }
