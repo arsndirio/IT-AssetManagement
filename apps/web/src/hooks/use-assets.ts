@@ -5,7 +5,17 @@ import { message } from 'antd';
 const extractErrorMessage = (err: any, fallback: string): string =>
   err?.response?.data?.error?.message || err?.response?.data?.message || fallback;
 
-export const useAssets = (params: { page?: number; limit?: number; search?: string; status?: string; categoryId?: string } = {}) => {
+export const useAssets = (
+  params: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    status?: string;
+    categoryId?: string;
+    sortBy?: string;
+    sortOrder?: 'asc' | 'desc';
+  } = {}
+) => {
   return useQuery({
     queryKey: ['assets', params],
     queryFn: async () => {

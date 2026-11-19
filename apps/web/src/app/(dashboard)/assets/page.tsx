@@ -242,13 +242,15 @@ export default function AssetsPage() {
   const [historyAssetId, setHistoryAssetId] = useState<string | null>(null);
   const [fileList, setFileList]             = useState<any[]>([]);
 
-  // ── Filter / pagination state ──
+  // ── Filter / pagination / sort state ──
   const [searchText, setSearchText]         = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [page, setPage]                     = useState(1);
   const [limit, setLimit]                   = useState(10);
   const [statusFilter, setStatusFilter]     = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<string | undefined>(undefined);
+  const [sortBy, setSortBy]                 = useState<string>('createdAt');
+  const [sortOrder, setSortOrder]           = useState<'asc' | 'desc'>('desc');
 
   // ── Export state ──
   const [exportingExcel, setExportingExcel] = useState(false);
@@ -269,6 +271,8 @@ export default function AssetsPage() {
     search: debouncedSearch,
     status: statusFilter || undefined,
     categoryId: categoryFilter,
+    sortBy,
+    sortOrder,
   });
 
   const assets = assetsData?.data ?? [];
@@ -542,6 +546,21 @@ export default function AssetsPage() {
     setDebouncedSearch('');
     setStatusFilter('');
     setCategoryFilter(undefined);
+    setSortBy('createdAt');
+    setSortOrder('desc');
+    setPage(1);
+  };
+
+  // ── Server-side table sorting ──
+  const handleTableSortChange = (_pagination: any, _filters: any, sorter: any) => {
+    const activeSorter = Array.isArray(sorter) ? sorter[0] : sorter;
+    if (activeSorter?.order && activeSorter?.columnKey) {
+      setSortBy(String(activeSorter.columnKey));
+      setSortOrder(activeSorter.order === 'ascend' ? 'asc' : 'desc');
+    } else {
+      setSortBy('createdAt');
+      setSortOrder('desc');
+    }
     setPage(1);
   };
 
@@ -735,138 +754,194 @@ export default function AssetsPage() {
   };
 
   // ── Table columns ──
-  const columns = React.useMemo(() => [
-    {
-      title: 'Foto',
-      key: 'photoUrl',
-      width: 64,
-      render: (_: any, record: any) => {
-        const src = resolveAssetPhotoUrl(record.photoUrl);
-        if (!src) {
+  const columns = React.useMemo(() => {
+    const sortProps = (field: string) => ({
+      sorter: true,
+      sortDirections: ['ascend', 'descend'] as ('ascend' | 'descend')[],
+      sortOrder: sortBy === field ? (sortOrder === 'asc' ? ('ascend' as const) : ('descend' as const)) : null,
+    });
+
+    return [
+      {
+        title: 'Foto',
+        key: 'photoUrl',
+        width: 64,
+        render: (_: any, record: any) => {
+          const src = resolveAssetPhotoUrl(record.photoUrl);
+          if (!src) {
+            return (
+              <div
+                title="Belum ada foto"
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 6,
+                  border: `1px dashed ${c.border}`,
+                  backgroundColor: c.bg,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: c.textMuted,
+                }}
+              >
+                <PictureOutlined style={{ fontSize: 16 }} />
+              </div>
+            );
+          }
           return (
-            <div
-              title="Belum ada foto"
+            <Image
+              src={src}
+              alt={record.model}
+              width={40}
+              height={40}
               style={{
-                width: 40,
-                height: 40,
+                objectFit: 'cover',
                 borderRadius: 6,
-                border: `1px dashed ${c.border}`,
-                backgroundColor: c.bg,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: c.textMuted,
+                border: `1px solid ${c.border}`,
+                display: 'block',
+              }}
+            />
+          );
+        },
+      },
+      {
+        title: 'Asset Tag',
+        dataIndex: 'assetTag',
+        key: 'assetTag',
+        width: 135,
+        ...sortProps('assetTag'),
+        render: (v: string, record: any) => (
+          <Tooltip title="Lihat detail & riwayat aset">
+            <button
+              type="button"
+              onClick={() => handleOpenHistoryModal(record)}
+              style={{
+                background: 'none',
+                border: 'none',
+                padding: 0,
+                cursor: 'pointer',
+                fontFamily: 'monospace',
+                fontSize: 13,
+                fontWeight: 600,
+                color: c.textPrimary,
+                textAlign: 'left',
               }}
             >
-              <PictureOutlined style={{ fontSize: 16 }} />
-            </div>
-          );
-        }
-        return (
-          <Image
-            src={src}
-            alt={record.model}
-            width={40}
-            height={40}
-            style={{
-              objectFit: 'cover',
-              borderRadius: 6,
-              border: `1px solid ${c.border}`,
-              display: 'block',
-            }}
-          />
-        );
+              {v}
+            </button>
+          </Tooltip>
+        ),
       },
-    },
-    {
-      title: 'Asset Tag',
-      dataIndex: 'assetTag',
-      key: 'assetTag',
-      width: 130,
-      render: (v: string, record: any) => (
-        <Tooltip title="Lihat riwayat & timeline aset">
-          <button
-            type="button"
-            onClick={() => handleOpenHistoryModal(record)}
-            style={{
-              background: 'none',
-              border: 'none',
-              padding: 0,
-              cursor: 'pointer',
-              fontFamily: 'monospace',
-              fontSize: 13,
-              fontWeight: 600,
-              color: c.textPrimary,
-              textAlign: 'left',
-            }}
-          >
-            {v}
-          </button>
-        </Tooltip>
-      ),
-    },
-    {
-      title: 'Nama Aset',
-      dataIndex: 'model',
-      key: 'model',
-      ellipsis: true,
-      render: (v: string) => (
-        <span style={{ fontWeight: 500, color: c.textPrimary }}>{v}</span>
-      ),
-    },
-    {
-      title: 'Kategori',
-      key: 'category',
-      width: 120,
-      responsive: ['md'] as any[],
-      render: (record: any) => (
-        <span style={{ color: c.textSecondary, fontSize: 13 }}>{record.category?.name ?? '-'}</span>
-      ),
-    },
-    {
-      title: 'Merk',
-      key: 'brand',
-      width: 110,
-      responsive: ['lg'] as any[],
-      render: (record: any) => (
-        <span style={{ color: c.textSecondary, fontSize: 13 }}>{record.brand?.name ?? '-'}</span>
-      ),
-    },
-    {
-      title: 'Lokasi',
-      key: 'location',
-      width: 130,
-      responsive: ['lg'] as any[],
-      render: (record: any) => (
-        <span style={{ color: c.textSecondary, fontSize: 13 }}>{record.location?.name ?? '-'}</span>
-      ),
-    },
-    {
-      title: 'Status',
-      key: 'status',
-      width: 120,
-      render: (record: any) => <StatusBadge status={record.status} />,
-    },
-    {
-      title: 'Dipinjam Oleh',
-      key: 'assignedTo',
-      width: 150,
-      responsive: ['sm'] as any[],
-      render: (record: any) => (
-        <span style={{ color: c.textSecondary, fontSize: 13 }}>
-          {record.status === 'ASSIGNED' && record.assignedTo?.user?.fullName
-            ? record.assignedTo.user.fullName
-            : <span style={{ color: c.textMuted }}>—</span>}
-        </span>
-      ),
-    },
-    {
-      title: 'Aksi',
-      key: 'action',
-      width: 200,
-      render: (_: any, record: any) => buildRowActions(record),
-    },
-  ], [isAdmin]);
+      {
+        title: 'Nama Aset',
+        dataIndex: 'model',
+        key: 'model',
+        width: 210,
+        ellipsis: true,
+        ...sortProps('model'),
+        render: (v: string) => (
+          <span style={{ fontWeight: 500, color: c.textPrimary }}>{v}</span>
+        ),
+      },
+      {
+        title: 'Kategori',
+        key: 'category',
+        width: 120,
+        render: (record: any) => (
+          <span style={{ color: c.textSecondary, fontSize: 13 }}>{record.category?.name ?? '-'}</span>
+        ),
+      },
+      {
+        title: 'Merk',
+        key: 'brand',
+        width: 110,
+        render: (record: any) => (
+          <span style={{ color: c.textSecondary, fontSize: 13 }}>{record.brand?.name ?? '-'}</span>
+        ),
+      },
+      {
+        title: 'Lokasi',
+        key: 'location',
+        width: 140,
+        render: (record: any) => (
+          <span style={{ color: c.textSecondary, fontSize: 13 }}>{record.location?.name ?? '-'}</span>
+        ),
+      },
+      {
+        title: 'Kondisi',
+        dataIndex: 'condition',
+        key: 'condition',
+        width: 130,
+        ...sortProps('condition'),
+        render: (v: string) => <ConditionBadge condition={v} />,
+      },
+      {
+        title: 'Tgl Beli',
+        dataIndex: 'purchaseDate',
+        key: 'purchaseDate',
+        width: 115,
+        ...sortProps('purchaseDate'),
+        render: (v: string | null) => (
+          <span style={{ color: c.textSecondary, fontSize: 13 }}>
+            {v ? dayjs(v).format('DD MMM YYYY') : '—'}
+          </span>
+        ),
+      },
+      {
+        title: 'Harga Beli',
+        dataIndex: 'purchasePrice',
+        key: 'purchasePrice',
+        width: 130,
+        ...sortProps('purchasePrice'),
+        render: (v: string | number | null) => (
+          <span style={{ color: c.textSecondary, fontSize: 13 }}>
+            {v != null
+              ? new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(Number(v))
+              : '—'}
+          </span>
+        ),
+      },
+      {
+        title: 'Garansi',
+        dataIndex: 'warrantyExpiry',
+        key: 'warrantyExpiry',
+        width: 115,
+        ...sortProps('warrantyExpiry'),
+        render: (v: string | null) => (
+          <span style={{ color: c.textSecondary, fontSize: 13 }}>
+            {v ? dayjs(v).format('DD MMM YYYY') : '—'}
+          </span>
+        ),
+      },
+      {
+        title: 'Status',
+        dataIndex: 'status',
+        key: 'status',
+        width: 120,
+        ...sortProps('status'),
+        render: (_: any, record: any) => <StatusBadge status={record.status} />,
+      },
+      {
+        title: 'Dipinjam Oleh',
+        key: 'assignedTo',
+        width: 150,
+        render: (record: any) => (
+          <span style={{ color: c.textSecondary, fontSize: 13 }}>
+            {record.status === 'ASSIGNED' && record.assignedTo?.user?.fullName
+              ? record.assignedTo.user.fullName
+              : <span style={{ color: c.textMuted }}>—</span>}
+          </span>
+        ),
+      },
+      {
+        title: 'Aksi',
+        key: 'action',
+        width: 250,
+        fixed: 'right' as const,
+        render: (_: any, record: any) => buildRowActions(record),
+      },
+    ];
+  }, [isAdmin, sortBy, sortOrder]);
 
   // ── Group Data by Category ──
   const groupedAssets = React.useMemo(() => {
@@ -893,7 +968,8 @@ export default function AssetsPage() {
           columns={columns}
           dataSource={items}
           rowKey="id"
-          scroll={{ x: 900 }}
+          scroll={{ x: 1730 }}
+          onChange={handleTableSortChange}
           size="small"
           pagination={false}
           rowClassName={() => 'asset-table-row'}
@@ -1005,7 +1081,30 @@ export default function AssetsPage() {
           >
             {categories?.map((c: any) => <Option key={c.id} value={c.id}>{c.name}</Option>)}
           </Select>
-          {(searchText || categoryFilter) && (
+          <Select
+            style={{ width: 200 }}
+            value={`${sortBy}:${sortOrder}`}
+            onChange={(val) => {
+              const [sb, so] = String(val).split(':');
+              setSortBy(sb);
+              setSortOrder(so === 'asc' ? 'asc' : 'desc');
+              setPage(1);
+            }}
+          >
+            <Option value="createdAt:desc">Urutkan: Terbaru</Option>
+            <Option value="createdAt:asc">Urutkan: Terlama</Option>
+            <Option value="assetTag:asc">Asset Tag (A-Z)</Option>
+            <Option value="assetTag:desc">Asset Tag (Z-A)</Option>
+            <Option value="model:asc">Nama Aset (A-Z)</Option>
+            <Option value="model:desc">Nama Aset (Z-A)</Option>
+            <Option value="purchasePrice:desc">Harga Beli (Tertinggi)</Option>
+            <Option value="purchasePrice:asc">Harga Beli (Terendah)</Option>
+            <Option value="purchaseDate:desc">Tgl Beli (Terbaru)</Option>
+            <Option value="warrantyExpiry:asc">Garansi (Terdekat)</Option>
+            <Option value="condition:asc">Kondisi (A-Z)</Option>
+            <Option value="status:asc">Status (A-Z)</Option>
+          </Select>
+          {(searchText || categoryFilter || sortBy !== 'createdAt' || sortOrder !== 'desc') && (
             <Button
               type="text"
               icon={<ReloadOutlined />}
@@ -1038,6 +1137,7 @@ export default function AssetsPage() {
           ) : (
             <>
               <Collapse
+                key={Object.keys(groupedAssets).join('|')}
                 items={collapseItems}
                 defaultActiveKey={Object.keys(groupedAssets)}
                 ghost
