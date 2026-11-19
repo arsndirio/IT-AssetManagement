@@ -1,5 +1,52 @@
 import { z } from 'zod';
 
+const emptyToUndefined = (val: unknown) =>
+  val === '' || val === null ? undefined : val;
+
+export const ASSET_SORT_FIELDS = [
+  'createdAt',
+  'assetTag',
+  'model',
+  'purchaseDate',
+  'purchasePrice',
+  'warrantyExpiry',
+  'status',
+  'condition',
+] as const;
+
+export const assetQuerySchema = z.object({
+  page: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int('Page must be an integer').min(1, 'Page must be at least 1').default(1)
+  ),
+  limit: z.preprocess(
+    emptyToUndefined,
+    z.coerce
+      .number()
+      .int('Limit must be an integer')
+      .min(1, 'Limit must be at least 1')
+      .max(100, 'Limit must be at most 100')
+      .default(10)
+  ),
+  search: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v === '' ? undefined : v)),
+  status: z.preprocess(
+    emptyToUndefined,
+    z.enum(['AVAILABLE', 'ASSIGNED', 'UNDER_MAINTENANCE', 'DAMAGED', 'LOST', 'RETIRED']).optional()
+  ),
+  categoryId: z.preprocess(
+    emptyToUndefined,
+    z.string().uuid('Invalid category ID').optional()
+  ),
+  sortBy: z.preprocess(emptyToUndefined, z.enum(ASSET_SORT_FIELDS).default('createdAt')),
+  sortOrder: z.preprocess(emptyToUndefined, z.enum(['asc', 'desc']).default('desc')),
+});
+
+export type AssetQueryInput = z.infer<typeof assetQuerySchema>;
+
 export const createAssetSchema = z.object({
   name: z.string().min(1, 'Name/Model is required').max(100),
   serialNumber: z.string().min(1, 'Serial number is required'),

@@ -2,14 +2,14 @@ import { Router } from 'express';
 import * as assetController from '../controllers/asset.controller';
 import { authenticate } from '../middlewares/auth.middleware';
 import { requireRole } from '../middlewares/role.guard';
-import { validate } from '../middlewares/validation.middleware';
-import { createAssetSchema, updateAssetSchema, lifecycleReasonSchema, assignAssetSchema, returnAssetSchema, startMaintenanceSchema, completeMaintenanceSchema, transferAssetSchema } from '../validators/asset.validator';
+import { validate, validateQuery } from '../middlewares/validation.middleware';
+import { assetQuerySchema, createAssetSchema, updateAssetSchema, lifecycleReasonSchema, assignAssetSchema, returnAssetSchema, startMaintenanceSchema, completeMaintenanceSchema, transferAssetSchema } from '../validators/asset.validator';
 
 const router = Router();
 
 router.use(authenticate);
 
-router.get('/', requireRole(['ADMIN', 'IT_STAFF']), assetController.getAll);
+router.get('/', requireRole(['ADMIN', 'IT_STAFF']), validateQuery(assetQuerySchema), assetController.getAll);
 router.get('/:id', requireRole(['ADMIN', 'IT_STAFF']), assetController.getById);
 
 router.post('/', requireRole(['ADMIN', 'IT_STAFF']), validate(createAssetSchema), assetController.create);

@@ -2,22 +2,27 @@ import { Request, Response, NextFunction } from 'express';
 import { ZodSchema } from 'zod';
 import { sendError } from '../utils/response';
 
-export const validate = (schema: ZodSchema) => {
+const validateTarget = (target: 'body' | 'query', schema: ZodSchema, errorMessage: string) => {
   return (req: Request, res: Response, next: NextFunction) => {
-    const result = schema.safeParse(req.body);
+    const result = schema.safeParse(req[target]);
 
     if (!result.success) {
       return sendError(
         res,
         'VALIDATION_ERROR',
-        'Invalid input data',
+        errorMessage,
         400,
         result.error.flatten().fieldErrors
       );
     }
 
-    // Replace req.body with parsed (and possibly transformed) data
-    req.body = result.data;
+    (req as any)[target] = result.data;
     return next();
   };
 };
+
+export const validate = (schema: ZodSchema) =>
+  validateTarget('body', schema, 'Invalid input data');
+
+export const validateQuery = (schema: ZodSchema) =>
+  validateTarget('query', schema, 'Invalid query parameters');

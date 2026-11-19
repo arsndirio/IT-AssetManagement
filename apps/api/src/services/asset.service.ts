@@ -10,9 +10,11 @@ import {
 } from '../domain/asset-lifecycle';
 
 export const getAll = async (query: any = {}) => {
-  const page = parseInt(query.page as string) || 1;
-  const limit = parseInt(query.limit as string) || 10;
+  const page = Number(query.page) || 1;
+  const limit = Number(query.limit) || 10;
   const skip = (page - 1) * limit;
+  const sortBy: string = query.sortBy || 'createdAt';
+  const sortOrder: 'asc' | 'desc' = query.sortOrder === 'asc' ? 'asc' : 'desc';
 
   // Build where clause
   const where: any = { deletedAt: null };
@@ -33,25 +35,36 @@ export const getAll = async (query: any = {}) => {
     ];
   }
 
+  const orderBy: any =
+    sortBy === 'createdAt'
+      ? { createdAt: sortOrder }
+      : [{ [sortBy]: sortOrder }, { createdAt: 'desc' }];
+
   const [total, data] = await Promise.all([
     prisma.asset.count({ where }),
     prisma.asset.findMany({
       where,
       skip,
       take: limit,
-      orderBy: { createdAt: 'desc' },
+      orderBy,
       select: {
         id: true,
         assetTag: true,
         serialNumber: true,
         model: true,
+        condition: true,
         status: true,
+        photoUrl: true,
+        specifications: true,
+        notes: true,
+        vendorId: true,
         categoryId: true,
         brandId: true,
         locationId: true,
         category: { select: { id: true, name: true } },
         brand: { select: { id: true, name: true } },
         location: { select: { id: true, name: true } },
+        vendor: { select: { id: true, name: true } },
         assignedTo: {
           select: {
             id: true,
@@ -85,7 +98,7 @@ export const getAll = async (query: any = {}) => {
 };
 
 export const getById = async (id: string) => {
-  const asset = await prisma.asset.findUnique({
+  const asset = await prisma.asset.findFirst({
     where: { id, deletedAt: null },
     include: {
       category: true,
@@ -182,47 +195,58 @@ export const create = async (data: any, createdBy: string) => {
 };
 
 export const update = async (id: string, data: any) => {
-  const asset = await prisma.asset.findUnique({ where: { id } });
-  if (!asset || asset.deletedAt !== null) throw new AppError(404, 'NOT_FOUND', 'Asset not found');
+  return prisma.$transaction(async (tx) => {
+    const asset = await tx.asset.findFirst({ where: { id, deletedAt: null } });
+    if (!asset) throw new AppError(404, 'NOT_FOUND', 'Asset not found');
 
-  if (data.serialNumber || data.assetTag) {
-    const existing = await prisma.asset.findFirst({
-      where: { 
-        id: { not: id },
-        OR: [
-          { serialNumber: data.serialNumber || asset.serialNumber }, 
-          { assetTag: data.assetTag || asset.assetTag }
-        ] 
-      }
+    if (data.serialNumber || data.assetTag) {
+      const existing = await tx.asset.findFirst({
+        where: {
+          id: { not: id },
+          OR: [
+            { serialNumber: data.serialNumber || asset.serialNumber },
+            { assetTag: data.assetTag || asset.assetTag },
+          ],
+        },
+      });
+      if (existing) throw new AppError(409, 'CONFLICT', 'Serial number or Asset tag already exists');
+    }
+
+    const updateData: any = { ...data };
+    delete updateData.status;
+    delete updateData.assignedToId;
+    if (data.name) {
+      updateData.model = data.name;
+      delete updateData.name;
+    }
+    if (data.purchaseCost !== undefined) {
+      updateData.purchasePrice = data.purchaseCost;
+      delete updateData.purchaseCost;
+    }
+    if (data.purchaseDate) updateData.purchaseDate = new Date(data.purchaseDate);
+    if (data.warrantyExpiry) updateData.warrantyExpiry = new Date(data.warrantyExpiry);
+
+    const updated = await tx.asset.updateMany({
+      where: { id, deletedAt: null },
+      data: updateData,
     });
-    if (existing) throw new AppError(409, 'CONFLICT', 'Serial number or Asset tag already exists');
-  }
+    if (updated.count === 0) {
+      throw new AppError(404, 'NOT_FOUND', 'Asset not found');
+    }
 
-  const updateData: any = { ...data };
-  delete updateData.status;
-  delete updateData.assignedToId;
-  if (data.name) {
-    updateData.model = data.name;
-    delete updateData.name;
-  }
-  if (data.purchaseCost !== undefined) {
-    updateData.purchasePrice = data.purchaseCost;
-    delete updateData.purchaseCost;
-  }
-  if (data.purchaseDate) updateData.purchaseDate = new Date(data.purchaseDate);
-  if (data.warrantyExpiry) updateData.warrantyExpiry = new Date(data.warrantyExpiry);
-
-  return prisma.asset.update({
-    where: { id },
-    data: updateData
+    return tx.asset.findFirst({ where: { id, deletedAt: null } });
   });
 };
 
 export const updatePhoto = async (id: string, photoUrl: string) => {
-  return prisma.asset.update({
-    where: { id },
-    data: { photoUrl }
+  const updated = await prisma.asset.updateMany({
+    where: { id, deletedAt: null },
+    data: { photoUrl },
   });
+  if (updated.count === 0) {
+    throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
+  }
+  return prisma.asset.findFirst({ where: { id, deletedAt: null } });
 };
 
 type ReasonLifecycleAction = Extract<
@@ -365,20 +389,22 @@ export const retireAsset = async (
 export const remove = async (id: string) => {
   return prisma.$transaction(async (tx) => {
     const asset = await tx.asset.findUnique({ where: { id } });
-    if (!asset) throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
+    if (!asset || asset.deletedAt !== null) {
+      throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
+    }
     if (asset.status !== 'AVAILABLE') {
       throw new AppError(409, 'CONFLICT', 'Tidak dapat menghapus aset yang sedang dipinjam atau dalam perbaikan.');
     }
-    
+
     const updateResult = await tx.asset.updateMany({
-      where: { id, status: 'AVAILABLE' },
-      data: { deletedAt: new Date() }
+      where: { id, deletedAt: null, status: 'AVAILABLE' },
+      data: { deletedAt: new Date() },
     });
 
     if (updateResult.count === 0) {
       throw new AppError(409, 'CONFLICT', 'Status aset berubah sebelum berhasil dihapus.');
     }
-    
+
     return true;
   });
 };
