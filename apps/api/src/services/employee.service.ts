@@ -143,15 +143,27 @@ export const updateEmployee = async (id: string, data: any) => {
 };
 
 export const deleteEmployee = async (id: string) => {
-  const employee = await prisma.employee.findUnique({ where: { id } });
-  if (!employee) throw new AppError(404, 'NOT_FOUND', 'Employee not found');
+  return prisma.$transaction(async (tx) => {
+    const employee = await tx.employee.findUnique({ where: { id } });
+    if (!employee) throw new AppError(404, 'NOT_FOUND', 'Employee not found');
 
-  // Delete User, cascading will delete Employee
-  return prisma.user.update({
-    where: { id: employee.userId },
-    data: { isActive: false }, // Soft disable for now or we could hard delete
-    select: { id: true, isActive: true },
+    const [activeAssignments, activeAssignedAssets] = await Promise.all([
+      tx.assetAssignment.count({
+        where: { employeeId: id, returnedDate: null },
+      }),
+      tx.asset.count({
+        where: { assignedToId: id, deletedAt: null },
+      }),
+    ]);
+
+    if (activeAssignments > 0 || activeAssignedAssets > 0) {
+      throw new AppError(409, 'CONFLICT', 'Karyawan masih memegang aset; return terlebih dahulu');
+    }
+
+    return tx.user.update({
+      where: { id: employee.userId },
+      data: { isActive: false },
+      select: { id: true, isActive: true },
+    });
   });
-  // Note: if we want to actually hard delete we use:
-  // return prisma.user.delete({ where: { id: employee.userId } });
 };

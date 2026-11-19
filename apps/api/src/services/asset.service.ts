@@ -2,7 +2,7 @@ import { AssetStatus, AssetCondition } from '@prisma/client';
 import prisma from '../prisma/client';
 import * as maintenanceService from './maintenance.service';
 import { AppError } from '../utils/app-error';
-import { assertTransition, buildHistoryMetadata } from '../domain/asset-lifecycle';
+import { assertTransition, buildHistoryMetadata, LifecycleAction } from '../domain/asset-lifecycle';
 
 export const getAll = async (query: any = {}) => {
   const page = parseInt(query.page as string) || 1;
@@ -53,6 +53,12 @@ export const getAll = async (query: any = {}) => {
             user: { select: { id: true, fullName: true } }
           }
         },
+        maintenance: {
+          where: { status: 'IN_PROGRESS' },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: { id: true }
+        },
         purchaseDate: true,
         purchasePrice: true,
         warrantyExpiry: true,
@@ -98,11 +104,33 @@ export const getById = async (id: string) => {
       maintenance: {
         orderBy: { maintenanceDate: 'desc' },
         include: { vendor: true }
-      }
+      },
+      histories: {
+        orderBy: { createdAt: 'desc' },
+      },
     }
   });
   if (!asset) throw new AppError(404, 'NOT_FOUND', 'Asset not found');
-  return asset;
+
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const actorIds = Array.from(
+    new Set(asset.histories.map((h) => h.changedBy).filter((v) => uuidPattern.test(v)))
+  );
+  const actors = actorIds.length
+    ? await prisma.user.findMany({
+        where: { id: { in: actorIds } },
+        select: { id: true, fullName: true, email: true },
+      })
+    : [];
+  const actorMap = new Map(actors.map((u) => [u.id, u.fullName]));
+
+  return {
+    ...asset,
+    histories: asset.histories.map((h) => ({
+      ...h,
+      actorName: actorMap.get(h.changedBy) ?? null,
+    })),
+  };
 };
 
 export const create = async (data: any, createdBy: string) => {
@@ -176,12 +204,142 @@ export const updatePhoto = async (id: string, photoUrl: string) => {
   });
 };
 
-export const updateStatus = async (id: string, status: string) => {
-  return prisma.asset.update({
-    where: { id },
-    data: { status: status as AssetStatus }
+type ReasonLifecycleAction = Extract<
+  LifecycleAction,
+  'mark-damaged' | 'mark-lost' | 'restore' | 'retire'
+>;
+
+const buildReasonDescription = (
+  action: ReasonLifecycleAction,
+  fromStatus: AssetStatus,
+  toStatus: AssetStatus,
+  reason: string
+): string => {
+  switch (action) {
+    case 'mark-damaged':
+      return `Aset ditandai rusak: ${reason}`;
+    case 'mark-lost':
+      return `Aset ditandai hilang: ${reason}`;
+    case 'restore':
+      return `Aset dipulihkan (${fromStatus} → ${toStatus}): ${reason}`;
+    case 'retire':
+      return `Aset dipensiunkan (RETIRED): ${reason}`;
+  }
+};
+
+const executeReasonLifecycleAction = async (
+  assetId: string,
+  action: ReasonLifecycleAction,
+  reason: string,
+  actor: string,
+  actorRole: string
+) => {
+  return prisma.$transaction(async (tx) => {
+    const asset = await tx.asset.findUnique({ where: { id: assetId } });
+    if (!asset || asset.deletedAt !== null) {
+      throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
+    }
+
+    const transition = assertTransition(action, asset.status, actorRole);
+    const wasAssigned = asset.status === AssetStatus.ASSIGNED;
+
+    const updateResult = await tx.asset.updateMany({
+      where: {
+        id: assetId,
+        deletedAt: null,
+        status: asset.status,
+        ...(wasAssigned ? { assignedToId: asset.assignedToId } : {}),
+      },
+      data: {
+        status: transition.to,
+        assignedToId: null,
+      },
+    });
+
+    if (updateResult.count === 0) {
+      throw new AppError(409, 'CONFLICT', 'Status aset berubah sebelum aksi selesai diproses.');
+    }
+
+    let autoReturned = false;
+    if (wasAssigned && (action === 'mark-damaged' || action === 'mark-lost')) {
+      const activeAssignment = await tx.assetAssignment.findFirst({
+        where: { assetId, returnedDate: null },
+        orderBy: { assignedDate: 'desc' },
+      });
+
+      if (activeAssignment) {
+        autoReturned = true;
+        const autoReturnTag =
+          action === 'mark-lost'
+            ? `[Auto-Return] Marked lost: ${reason}`
+            : `[Auto-Return] Marked damaged: ${reason}`;
+
+        await tx.assetAssignment.update({
+          where: { id: activeAssignment.id },
+          data: {
+            returnedDate: new Date(),
+            notes: activeAssignment.notes
+              ? `${activeAssignment.notes}\n${autoReturnTag}`
+              : autoReturnTag,
+          },
+        });
+      }
+    }
+
+    await tx.assetHistory.create({
+      data: {
+        assetId,
+        actionType: transition.historyActionType,
+        description: buildReasonDescription(action, asset.status, transition.to, reason),
+        changedBy: actor,
+        metadata: buildHistoryMetadata({
+          from: asset.status,
+          to: transition.to,
+          reason,
+          actor,
+          extra: autoReturned ? { autoReturned: true } : undefined,
+        }),
+      },
+    });
+
+    return tx.asset.findUnique({
+      where: { id: assetId },
+      include: {
+        assignedTo: {
+          include: { user: true, department: true },
+        },
+      },
+    });
   });
 };
+
+export const markDamaged = async (
+  assetId: string,
+  reason: string,
+  actor: string,
+  actorRole: string
+) => executeReasonLifecycleAction(assetId, 'mark-damaged', reason, actor, actorRole);
+
+export const markLost = async (
+  assetId: string,
+  reason: string,
+  actor: string,
+  actorRole: string
+) => executeReasonLifecycleAction(assetId, 'mark-lost', reason, actor, actorRole);
+
+export const restoreAsset = async (
+  assetId: string,
+  reason: string,
+  actor: string,
+  actorRole: string
+) => executeReasonLifecycleAction(assetId, 'restore', reason, actor, actorRole);
+
+export const retireAsset = async (
+  assetId: string,
+  reason: string,
+  actor: string,
+  actorRole: string
+) => executeReasonLifecycleAction(assetId, 'retire', reason, actor, actorRole);
 
 export const remove = async (id: string) => {
   return prisma.$transaction(async (tx) => {

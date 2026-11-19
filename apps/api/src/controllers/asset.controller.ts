@@ -68,9 +68,32 @@ export const uploadPhoto = asyncHandler(async (req: Request, res: Response) => {
   return sendSuccess(res, data, 'Photo uploaded successfully');
 });
 
-export const updateStatus = asyncHandler(async (req: Request, res: Response) => {
-  const data = await assetService.updateStatus(req.params.id, req.body.status);
-  return sendSuccess(res, data, 'Status updated successfully');
+export const markDamagedHandler = asyncHandler(async (req: Request, res: Response) => {
+  const actor = req.user?.userId || 'SYSTEM';
+  const actorRole = req.user?.roleName || '';
+  const data = await assetService.markDamaged(req.params.id, req.body.reason, actor, actorRole);
+  return sendSuccess(res, data, 'Asset marked as damaged');
+});
+
+export const markLostHandler = asyncHandler(async (req: Request, res: Response) => {
+  const actor = req.user?.userId || 'SYSTEM';
+  const actorRole = req.user?.roleName || '';
+  const data = await assetService.markLost(req.params.id, req.body.reason, actor, actorRole);
+  return sendSuccess(res, data, 'Asset marked as lost');
+});
+
+export const restoreAssetHandler = asyncHandler(async (req: Request, res: Response) => {
+  const actor = req.user?.userId || 'SYSTEM';
+  const actorRole = req.user?.roleName || '';
+  const data = await assetService.restoreAsset(req.params.id, req.body.reason, actor, actorRole);
+  return sendSuccess(res, data, 'Asset restored to available');
+});
+
+export const retireAssetHandler = asyncHandler(async (req: Request, res: Response) => {
+  const actor = req.user?.userId || 'SYSTEM';
+  const actorRole = req.user?.roleName || '';
+  const data = await assetService.retireAsset(req.params.id, req.body.reason, actor, actorRole);
+  return sendSuccess(res, data, 'Asset retired successfully');
 });
 
 export const assignAssetHandler = asyncHandler(async (req: Request, res: Response) => {

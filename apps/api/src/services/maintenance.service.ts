@@ -262,6 +262,79 @@ export const completeMaintenance = async (
   });
 };
 
+export const cancelMaintenance = async (
+  recordId: string,
+  reason: string,
+  actor: string,
+  actorRole: string
+) => {
+  return prisma.$transaction(async (tx) => {
+    const record = await tx.maintenanceRecord.findUnique({
+      where: { id: recordId },
+      include: { asset: true },
+    });
+
+    if (!record) throw new AppError(404, 'NOT_FOUND', 'Record not found');
+    if (record.status !== 'IN_PROGRESS') {
+      throw new AppError(409, 'CONFLICT', 'Hanya record maintenance berstatus IN_PROGRESS yang dapat dibatalkan');
+    }
+    if (!record.asset || record.asset.deletedAt !== null) {
+      throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
+    }
+
+    const transition = assertTransition('maintenance/cancel', record.asset.status, actorRole);
+
+    const recordUpdate = await tx.maintenanceRecord.updateMany({
+      where: { id: recordId, status: 'IN_PROGRESS' },
+      data: {
+        status: 'CANCELLED',
+        completionDate: new Date(),
+        actionTaken: reason,
+      },
+    });
+
+    if (recordUpdate.count === 0) {
+      throw new AppError(409, 'CONFLICT', 'Status record maintenance berubah sebelum dibatalkan');
+    }
+
+    const assetUpdate = await tx.asset.updateMany({
+      where: {
+        id: record.assetId,
+        deletedAt: null,
+        status: AssetStatus.UNDER_MAINTENANCE,
+      },
+      data: {
+        status: transition.to,
+        assignedToId: null,
+      },
+    });
+
+    if (assetUpdate.count === 0) {
+      throw new AppError(409, 'CONFLICT', 'Aset tidak dalam status UNDER_MAINTENANCE');
+    }
+
+    await tx.assetHistory.create({
+      data: {
+        assetId: record.assetId,
+        actionType: transition.historyActionType,
+        description: `Maintenance dibatalkan: ${reason}`,
+        changedBy: actor,
+        metadata: buildHistoryMetadata({
+          from: record.asset.status,
+          to: transition.to,
+          reason,
+          actor,
+          extra: {
+            cancelledMaintenanceId: recordId,
+          },
+        }),
+      },
+    });
+
+    return tx.maintenanceRecord.findUnique({ where: { id: recordId } });
+  });
+};
+
 export const deleteMaintenance = async (id: string) => {
   const record = await prisma.maintenanceRecord.findUnique({ where: { id } });
   if (!record) throw new AppError(404, 'NOT_FOUND', 'Record not found');

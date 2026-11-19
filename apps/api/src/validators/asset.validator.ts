@@ -30,8 +30,12 @@ export const updateAssetSchema = z.object({
   notes: z.string().optional().or(z.literal('')).transform(v => v === '' ? undefined : v),
 });
 
-export const updateAssetStatusSchema = z.object({
-  status: z.enum(['AVAILABLE', 'ASSIGNED', 'UNDER_MAINTENANCE', 'DAMAGED', 'LOST', 'RETIRED']),
+export const lifecycleReasonSchema = z.object({
+  reason: z
+    .string({ required_error: 'Alasan wajib diisi' })
+    .trim()
+    .min(5, 'Alasan minimal 5 karakter')
+    .max(500, 'Alasan maksimal 500 karakter'),
 });
 
 export const assignAssetSchema = z.object({

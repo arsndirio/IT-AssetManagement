@@ -21,6 +21,14 @@ export const completeMaintenance = asyncHandler(async (req: Request, res: Respon
   return sendSuccess(res, data, 'Maintenance completed successfully');
 });
 
+export const cancelMaintenance = asyncHandler(async (req: Request, res: Response) => {
+  const user = req.user;
+  const actor = user?.userId || user?.email || 'SYSTEM';
+  const actorRole = user?.roleName || '';
+  const data = await maintenanceService.cancelMaintenance(req.params.id, req.body.reason, actor, actorRole);
+  return sendSuccess(res, data, 'Maintenance cancelled successfully');
+});
+
 export const remove = asyncHandler(async (req: Request, res: Response) => {
   await maintenanceService.deleteMaintenance(req.params.id);
   return sendSuccess(res, null, 'Maintenance record deleted successfully');
