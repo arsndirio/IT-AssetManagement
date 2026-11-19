@@ -47,16 +47,24 @@ export default function DepartmentsPage() {
   };
 
   const handleSubmit = async (values: any) => {
-    if (editingId) {
-      await updateMutation.mutateAsync({ id: editingId, data: values });
-    } else {
-      await createMutation.mutateAsync(values);
+    try {
+      if (editingId) {
+        await updateMutation.mutateAsync({ id: editingId, data: values });
+      } else {
+        await createMutation.mutateAsync(values);
+      }
+      handleCloseModal();
+    } catch {
+      // Handled by mutation onError
     }
-    handleCloseModal();
   };
 
   const handleDelete = async (id: string) => {
-    await deleteMutation.mutateAsync(id);
+    try {
+      await deleteMutation.mutateAsync(id);
+    } catch {
+      // Handled by mutation onError
+    }
   };
 
   // Filtering
@@ -67,7 +75,9 @@ export default function DepartmentsPage() {
   const getEmptyText = () => {
     if (isLoading) return 'Memuat data...';
     if (searchText) return `Tidak ada departemen yang cocok dengan pencarian '${searchText}'`;
-    return `Belum ada departemen. Klik tombol 'Tambah Departemen' untuk menambahkan data pertama.`;
+    return isAdmin
+      ? `Belum ada departemen. Klik tombol 'Tambah Departemen' untuk menambahkan data pertama.`
+      : 'Belum ada data departemen.';
   };
 
   // Table Columns
@@ -83,25 +93,25 @@ export default function DepartmentsPage() {
       dataIndex: 'description', 
       key: 'description' 
     },
-    {
-      title: 'Aksi',
-      key: 'action',
-      render: (_: any, record: any) => (
-        <Space size="middle">
-          <Button type="link" icon={<EditOutlined />} onClick={() => handleOpenModal(record)}>Edit</Button>
-          {isAdmin && (
-            <Popconfirm 
-              title={`Yakin ingin menghapus departemen '${record.name}'?`} 
-              onConfirm={() => handleDelete(record.id)} 
-              okText="Ya" 
-              cancelText="Batal"
-            >
-              <Button type="link" danger icon={<DeleteOutlined />}>Hapus</Button>
-            </Popconfirm>
-          )}
-        </Space>
-      ),
-    },
+    ...(isAdmin
+      ? [{
+          title: 'Aksi',
+          key: 'action',
+          render: (_: any, record: any) => (
+            <Space size="middle">
+              <Button type="link" icon={<EditOutlined />} onClick={() => handleOpenModal(record)}>Edit</Button>
+              <Popconfirm 
+                title={`Yakin ingin menghapus departemen '${record.name}'?`} 
+                onConfirm={() => handleDelete(record.id)} 
+                okText="Ya" 
+                cancelText="Batal"
+              >
+                <Button type="link" danger icon={<DeleteOutlined />}>Hapus</Button>
+              </Popconfirm>
+            </Space>
+          ),
+        }]
+      : []),
   ];
 
   return (
@@ -109,9 +119,11 @@ export default function DepartmentsPage() {
       <Card 
         title="Manajemen Departemen" 
         extra={
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => handleOpenModal()}>
-            Tambah Departemen
-          </Button>
+          isAdmin ? (
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => handleOpenModal()}>
+              Tambah Departemen
+            </Button>
+          ) : null
         }
       >
         <div className="mb-4">

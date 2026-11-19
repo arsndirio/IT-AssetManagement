@@ -33,15 +33,25 @@ export default function BrandsPage() {
   const handleCloseModal = () => { setIsModalOpen(false); form.resetFields(); setEditingId(null); };
   
   const handleSubmit = async (values: any) => { 
-    if(editingId) {
-      await updateMutation.mutateAsync({ id: editingId, data: values });
-    } else {
-      await createMutation.mutateAsync(values);
+    try {
+      if(editingId) {
+        await updateMutation.mutateAsync({ id: editingId, data: values });
+      } else {
+        await createMutation.mutateAsync(values);
+      }
+      handleCloseModal(); 
+    } catch {
+      // Handled by mutation onError
     }
-    handleCloseModal(); 
   };
   
-  const handleDelete = async (id: string) => { await deleteMutation.mutateAsync(id); };
+  const handleDelete = async (id: string) => {
+    try {
+      await deleteMutation.mutateAsync(id);
+    } catch {
+      // Handled by mutation onError
+    }
+  };
 
   const filteredData = (data || []).filter((item: any) => 
     item.name.toLowerCase().includes(searchText.toLowerCase())
@@ -50,7 +60,9 @@ export default function BrandsPage() {
   const getEmptyText = () => {
     if (isLoading) return 'Memuat data...';
     if (searchText) return `Tidak ada brand yang cocok dengan pencarian '${searchText}'`;
-    return `Belum ada brand. Klik tombol 'Tambah Brand' untuk menambahkan data pertama.`;
+    return isAdmin
+      ? `Belum ada brand. Klik tombol 'Tambah Brand' untuk menambahkan data pertama.`
+      : 'Belum ada data brand.';
   };
 
   const columns = [
@@ -60,26 +72,33 @@ export default function BrandsPage() {
       key: 'name',
       sorter: (a: any, b: any) => a.name.localeCompare(b.name)
     },
-    { title: 'Aksi', key: 'action', render: (_: any, record: any) => (
-      <Space size="middle">
-        <Button type="link" icon={<EditOutlined />} onClick={() => handleOpenModal(record)}>Edit</Button>
-        {isAdmin && (
-          <Popconfirm 
-            title={`Yakin ingin menghapus brand '${record.name}'?`} 
-            onConfirm={() => handleDelete(record.id)} 
-            okText="Ya" 
-            cancelText="Batal"
-          >
-            <Button type="link" danger icon={<DeleteOutlined />}>Hapus</Button>
-          </Popconfirm>
-        )}
-      </Space>
-    )},
+    ...(isAdmin
+      ? [{ title: 'Aksi', key: 'action', render: (_: any, record: any) => (
+          <Space size="middle">
+            <Button type="link" icon={<EditOutlined />} onClick={() => handleOpenModal(record)}>Edit</Button>
+            <Popconfirm 
+              title={`Yakin ingin menghapus brand '${record.name}'?`} 
+              onConfirm={() => handleDelete(record.id)} 
+              okText="Ya" 
+              cancelText="Batal"
+            >
+              <Button type="link" danger icon={<DeleteOutlined />}>Hapus</Button>
+            </Popconfirm>
+          </Space>
+        )}]
+      : []),
   ];
 
   return (
     <div>
-      <Card title="Manajemen Brand" extra={<Button type="primary" icon={<PlusOutlined />} onClick={() => handleOpenModal()}>Tambah Brand</Button>}>
+      <Card
+        title="Manajemen Brand"
+        extra={
+          isAdmin ? (
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => handleOpenModal()}>Tambah Brand</Button>
+          ) : null
+        }
+      >
         <div className="mb-4">
           <Input
             placeholder="Cari brand..."

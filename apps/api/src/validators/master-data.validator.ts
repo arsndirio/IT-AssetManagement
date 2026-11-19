@@ -34,12 +34,24 @@ export const updateBrandSchema = z.object({
   name: nameSchema.optional(),
 });
 
+const vendorContactSchema = z
+  .union([
+    z.object({
+      phone: z.string().trim().max(50).optional().default(''),
+      email: z.union([z.string().trim().email('Email kontak tidak valid').max(120), z.literal('')]).optional().default(''),
+    }),
+    z.string().max(255),
+    z.null(),
+  ])
+  .optional()
+  .transform((val) => (val === '' || val === null ? undefined : val));
+
 // Vendor
-export const createVendorSchema = z.object({ 
-  name: nameSchema, 
-  contactInfo: z.any().optional().transform(val => val === '' ? undefined : val) 
+export const createVendorSchema = z.object({
+  name: nameSchema,
+  contactInfo: vendorContactSchema,
 });
 export const updateVendorSchema = z.object({
   name: nameSchema.optional(),
-  contactInfo: z.any().optional().transform(val => val === '' ? undefined : val) 
+  contactInfo: vendorContactSchema,
 });

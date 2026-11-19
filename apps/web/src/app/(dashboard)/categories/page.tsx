@@ -33,15 +33,25 @@ export default function CategoriesPage() {
   const handleCloseModal = () => { setIsModalOpen(false); form.resetFields(); setEditingId(null); };
   
   const handleSubmit = async (values: any) => { 
-    if(editingId) {
-      await updateMutation.mutateAsync({ id: editingId, data: values });
-    } else {
-      await createMutation.mutateAsync(values);
+    try {
+      if(editingId) {
+        await updateMutation.mutateAsync({ id: editingId, data: values });
+      } else {
+        await createMutation.mutateAsync(values);
+      }
+      handleCloseModal(); 
+    } catch {
+      // Handled by mutation onError
     }
-    handleCloseModal(); 
   };
   
-  const handleDelete = async (id: string) => { await deleteMutation.mutateAsync(id); };
+  const handleDelete = async (id: string) => {
+    try {
+      await deleteMutation.mutateAsync(id);
+    } catch {
+      // Handled by mutation onError
+    }
+  };
 
   const filteredData = (data || []).filter((item: any) => 
     item.name.toLowerCase().includes(searchText.toLowerCase())
@@ -50,7 +60,9 @@ export default function CategoriesPage() {
   const getEmptyText = () => {
     if (isLoading) return 'Memuat data...';
     if (searchText) return `Tidak ada kategori yang cocok dengan pencarian '${searchText}'`;
-    return `Belum ada kategori. Klik tombol 'Tambah Kategori' untuk menambahkan data pertama.`;
+    return isAdmin
+      ? `Belum ada kategori. Klik tombol 'Tambah Kategori' untuk menambahkan data pertama.`
+      : 'Belum ada data kategori.';
   };
 
   const columns = [
@@ -61,26 +73,33 @@ export default function CategoriesPage() {
       sorter: (a: any, b: any) => a.name.localeCompare(b.name)
     },
     { title: 'Deskripsi', dataIndex: 'description', key: 'description' },
-    { title: 'Aksi', key: 'action', render: (_: any, record: any) => (
-      <Space size="middle">
-        <Button type="link" icon={<EditOutlined />} onClick={() => handleOpenModal(record)}>Edit</Button>
-        {isAdmin && (
-          <Popconfirm 
-            title={`Yakin ingin menghapus kategori '${record.name}'?`} 
-            onConfirm={() => handleDelete(record.id)} 
-            okText="Ya" 
-            cancelText="Batal"
-          >
-            <Button type="link" danger icon={<DeleteOutlined />}>Hapus</Button>
-          </Popconfirm>
-        )}
-      </Space>
-    )},
+    ...(isAdmin
+      ? [{ title: 'Aksi', key: 'action', render: (_: any, record: any) => (
+          <Space size="middle">
+            <Button type="link" icon={<EditOutlined />} onClick={() => handleOpenModal(record)}>Edit</Button>
+            <Popconfirm 
+              title={`Yakin ingin menghapus kategori '${record.name}'?`} 
+              onConfirm={() => handleDelete(record.id)} 
+              okText="Ya" 
+              cancelText="Batal"
+            >
+              <Button type="link" danger icon={<DeleteOutlined />}>Hapus</Button>
+            </Popconfirm>
+          </Space>
+        )}]
+      : []),
   ];
 
   return (
     <div>
-      <Card title="Manajemen Kategori" extra={<Button type="primary" icon={<PlusOutlined />} onClick={() => handleOpenModal()}>Tambah Kategori</Button>}>
+      <Card
+        title="Manajemen Kategori"
+        extra={
+          isAdmin ? (
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => handleOpenModal()}>Tambah Kategori</Button>
+          ) : null
+        }
+      >
         <div className="mb-4">
           <Input
             placeholder="Cari kategori..."
