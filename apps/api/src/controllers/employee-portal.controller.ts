@@ -66,10 +66,14 @@ export const reportIssue = asyncHandler(async (req: Request, res: Response) => {
 
   // Delegasi ke maintenanceService.startMaintenance (keputusan arsitektur "detach at start":
   // melepas pemegang aset, menutup assignment aktif, dan mencatat AssetHistory MAINTENANCE_STARTED).
+  const actorRole = user.roleName || '';
+  const action = actorRole === 'EMPLOYEE' ? 'portal/report-issue' : 'maintenance/start';
   const maintenance = await maintenanceService.startMaintenance(
     assetId,
     { notes: description },
-    user.userId
+    user.userId,
+    actorRole,
+    action
   );
   const updatedAsset = await prisma.asset.findUnique({ where: { id: assetId } });
 

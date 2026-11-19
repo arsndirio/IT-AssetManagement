@@ -14,9 +14,10 @@ export const getStats = asyncHandler(async (_req: Request, res: Response) => {
 });
 
 export const completeMaintenance = asyncHandler(async (req: Request, res: Response) => {
-  const user = (req as any).user;
+  const user = req.user;
   const actor = user?.userId || user?.email || 'SYSTEM';
-  const data = await maintenanceService.completeMaintenance(req.params.id, req.body, actor);
+  const actorRole = user?.roleName || '';
+  const data = await maintenanceService.completeMaintenance(req.params.id, req.body, actor, actorRole);
   return sendSuccess(res, data, 'Maintenance completed successfully');
 });
 

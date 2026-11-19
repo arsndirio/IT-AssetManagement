@@ -1,6 +1,7 @@
 import { MaintenanceStatus, AssetStatus } from '@prisma/client';
 import prisma from '../prisma/client';
 import { AppError } from '../utils/app-error';
+import { assertTransition, buildHistoryMetadata, LifecycleAction } from '../domain/asset-lifecycle';
 
 export const getAll = async (query: any = {}) => {
   const { page = 1, limit = 10, search, status, startDate, endDate } = query;
@@ -78,28 +79,31 @@ export const getStats = async () => {
 export const startMaintenance = async (
   assetId: string,
   dto: { vendorId?: string; technician?: string; startDate?: string; notes: string },
-  actor: string
+  actor: string,
+  actorRole: string = 'ADMIN',
+  action: Extract<LifecycleAction, 'maintenance/start' | 'portal/report-issue'> = 'maintenance/start'
 ) => {
-  // PERUBAHAN PERILAKU DISENGAJA (Fase 0B - Keputusan Arsitektur "detach at start"):
-  // Semua jalur masuk maintenance (admin start & portal report-issue) menutup assignment aktif
-  // dan melepas pemegang aset (assignedToId = null) sebelum aset berstatus UNDER_MAINTENANCE.
+  // PERUBAHAN PERILAKU DISENGAJA (Fase 0B - "detach at start", diperluas Fase 1A via assertTransition):
+  // Semua jalur masuk maintenance (AVAILABLE/ASSIGNED/DAMAGED untuk admin/IT_STAFF,
+  // atau ASSIGNED untuk EMPLOYEE pemilik) menutup assignment aktif, melepas pemegang aset,
+  // dan mencatat AssetHistory MAINTENANCE_STARTED dengan metadata { from, to, reason?, actor }.
   return prisma.$transaction(async (tx) => {
     const asset = await tx.asset.findUnique({ where: { id: assetId } });
     if (!asset || asset.deletedAt !== null) {
       throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
     }
-    if (asset.status !== 'AVAILABLE' && asset.status !== 'ASSIGNED') {
-      throw new AppError(409, 'CONFLICT', 'Aset tidak dalam kondisi yang valid untuk memulai maintenance.');
-    }
+
+    const transition = assertTransition(action, asset.status, actorRole);
 
     const updateResult = await tx.asset.updateMany({
       where: {
         id: assetId,
         deletedAt: null,
-        status: { in: ['AVAILABLE', 'ASSIGNED'] },
+        status: asset.status,
+        ...(asset.status === AssetStatus.ASSIGNED ? { assignedToId: asset.assignedToId } : {}),
       },
       data: {
-        status: 'UNDER_MAINTENANCE',
+        status: transition.to,
         assignedToId: null,
       },
     });
@@ -108,13 +112,15 @@ export const startMaintenance = async (
       throw new AppError(409, 'CONFLICT', 'Aset tidak dalam kondisi yang valid untuk memulai maintenance.');
     }
 
-    if (asset.status === 'ASSIGNED') {
+    let autoReturned = false;
+    if (asset.status === AssetStatus.ASSIGNED) {
       const activeAssignment = await tx.assetAssignment.findFirst({
         where: { assetId, returnedDate: null },
         orderBy: { assignedDate: 'desc' },
       });
 
       if (activeAssignment) {
+        autoReturned = true;
         await tx.assetAssignment.update({
           where: { id: activeAssignment.id },
           data: {
@@ -142,14 +148,21 @@ export const startMaintenance = async (
     await tx.assetHistory.create({
       data: {
         assetId,
-        actionType: 'MAINTENANCE_STARTED',
+        actionType: transition.historyActionType,
         description: `Maintenance dimulai: ${dto.notes}`,
         changedBy: actor,
-        metadata: {
-          maintenanceRecordId: newMaintenanceRecord.id,
-          vendorId: dto.vendorId || null,
-          technician: dto.technician || null,
-        },
+        metadata: buildHistoryMetadata({
+          from: asset.status,
+          to: transition.to,
+          reason: dto.notes,
+          actor,
+          extra: {
+            maintenanceRecordId: newMaintenanceRecord.id,
+            vendorId: dto.vendorId || null,
+            technician: dto.technician || null,
+            ...(autoReturned ? { autoReturned: true } : {}),
+          },
+        }),
       },
     });
 
@@ -160,24 +173,31 @@ export const startMaintenance = async (
 export const completeMaintenance = async (
   recordId: string,
   dto: { endDate: string; cost?: number | null; technician?: string; notes?: string },
-  actor: string
+  actor: string,
+  actorRole: string = 'ADMIN'
 ) => {
-  const record = await prisma.maintenanceRecord.findUnique({
-    where: { id: recordId },
-    include: { asset: true },
-  });
-
-  if (!record) throw new AppError(404, 'NOT_FOUND', 'Record not found');
-  if (record.status !== 'IN_PROGRESS') {
-    throw new AppError(409, 'CONFLICT', 'Hanya record maintenance berstatus IN_PROGRESS yang dapat diselesaikan');
-  }
-
   const completionDate = new Date(dto.endDate);
-  if (completionDate < record.maintenanceDate) {
-    throw new AppError(400, 'BAD_REQUEST', 'Tanggal selesai tidak boleh lebih awal dari tanggal mulai');
-  }
 
   return prisma.$transaction(async (tx) => {
+    const record = await tx.maintenanceRecord.findUnique({
+      where: { id: recordId },
+      include: { asset: true },
+    });
+
+    if (!record) throw new AppError(404, 'NOT_FOUND', 'Record not found');
+    if (record.status !== 'IN_PROGRESS') {
+      throw new AppError(409, 'CONFLICT', 'Hanya record maintenance berstatus IN_PROGRESS yang dapat diselesaikan');
+    }
+    if (!record.asset || record.asset.deletedAt !== null) {
+      throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
+    }
+
+    const transition = assertTransition('maintenance/complete', record.asset.status, actorRole);
+
+    if (completionDate < record.maintenanceDate) {
+      throw new AppError(400, 'BAD_REQUEST', 'Tanggal selesai tidak boleh lebih awal dari tanggal mulai');
+    }
+
     const costValue = dto.cost !== undefined && dto.cost !== null ? dto.cost : null;
     const technicianValue = dto.technician !== undefined ? dto.technician : record.technician;
 
@@ -205,10 +225,10 @@ export const completeMaintenance = async (
       where: {
         id: record.assetId,
         deletedAt: null,
-        status: 'UNDER_MAINTENANCE',
+        status: AssetStatus.UNDER_MAINTENANCE,
       },
       data: {
-        status: 'AVAILABLE',
+        status: transition.to,
         assignedToId: null,
       },
     });
@@ -221,15 +241,20 @@ export const completeMaintenance = async (
     await tx.assetHistory.create({
       data: {
         assetId: record.assetId,
-        actionType: 'MAINTENANCE_COMPLETED',
+        actionType: transition.historyActionType,
         description: `Maintenance selesai. Biaya: ${costValue ?? 0}`,
         changedBy: actor,
-        metadata: {
-          maintenanceRecordId: recordId,
-          cost: costValue,
-          technician: technicianValue,
-          notes: dto.notes || null,
-        },
+        metadata: buildHistoryMetadata({
+          from: record.asset.status,
+          to: transition.to,
+          reason: dto.notes || undefined,
+          actor,
+          extra: {
+            maintenanceRecordId: recordId,
+            cost: costValue,
+            technician: technicianValue,
+          },
+        }),
       },
     });
 

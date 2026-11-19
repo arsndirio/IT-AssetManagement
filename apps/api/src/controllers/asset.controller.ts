@@ -74,27 +74,33 @@ export const updateStatus = asyncHandler(async (req: Request, res: Response) => 
 });
 
 export const assignAssetHandler = asyncHandler(async (req: Request, res: Response) => {
-  const assignedBy = (req as any).user?.userId || 'SYSTEM';
+  const assignedBy = req.user?.userId || 'SYSTEM';
+  const actorRole = req.user?.roleName || '';
   const { employeeId, notes } = req.body;
-  const data = await assetService.assignAsset(req.params.id, employeeId, assignedBy, notes);
+  const data = await assetService.assignAsset(req.params.id, employeeId, assignedBy, notes, actorRole);
   return sendSuccess(res, data, 'Asset assigned successfully');
 });
 
 export const returnAssetHandler = asyncHandler(async (req: Request, res: Response) => {
+  const actorId = req.user?.userId || 'SYSTEM';
+  const actorRole = req.user?.roleName || '';
   const { notes } = req.body;
-  const data = await assetService.returnAsset(req.params.id, notes);
+  const data = await assetService.returnAsset(req.params.id, notes, actorId, actorRole);
   return sendSuccess(res, data, 'Asset returned successfully');
 });
 
 export const startMaintenance = asyncHandler(async (req: Request, res: Response) => {
-  const data = await assetService.startMaintenance(req.params.id, req.body, (req as any).user?.userId || 'SYSTEM');
+  const actorId = req.user?.userId || 'SYSTEM';
+  const actorRole = req.user?.roleName || '';
+  const data = await assetService.startMaintenance(req.params.id, req.body, actorId, actorRole);
   return sendSuccess(res, data, 'Asset maintenance started successfully');
 });
 
 export const completeMaintenance = asyncHandler(async (req: Request, res: Response) => {
   const assetId = req.params.id;
-  const actor = (req as any).user?.userId || 'SYSTEM';
-  const result = await assetService.completeMaintenance(assetId, req.body, actor);
+  const actor = req.user?.userId || 'SYSTEM';
+  const actorRole = req.user?.roleName || '';
+  const result = await assetService.completeMaintenance(assetId, req.body, actor, actorRole);
   return sendSuccess(res, result, 'Asset maintenance completed successfully');
 });
 

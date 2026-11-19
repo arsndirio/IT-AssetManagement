@@ -2,6 +2,7 @@ import { AssetStatus, AssetCondition } from '@prisma/client';
 import prisma from '../prisma/client';
 import * as maintenanceService from './maintenance.service';
 import { AppError } from '../utils/app-error';
+import { assertTransition, buildHistoryMetadata } from '../domain/asset-lifecycle';
 
 export const getAll = async (query: any = {}) => {
   const page = parseInt(query.page as string) || 1;
@@ -116,7 +117,7 @@ export const create = async (data: any, createdBy: string) => {
       model: data.name,
       serialNumber: data.serialNumber,
       assetTag: data.assetTag,
-      status: data.status as AssetStatus,
+      status: AssetStatus.AVAILABLE,
       condition: (data.condition as AssetCondition) || 'NEW',
       categoryId: data.categoryId,
       brandId: data.brandId,
@@ -133,7 +134,7 @@ export const create = async (data: any, createdBy: string) => {
 
 export const update = async (id: string, data: any) => {
   const asset = await prisma.asset.findUnique({ where: { id } });
-  if (!asset) throw new AppError(404, 'NOT_FOUND', 'Asset not found');
+  if (!asset || asset.deletedAt !== null) throw new AppError(404, 'NOT_FOUND', 'Asset not found');
 
   if (data.serialNumber || data.assetTag) {
     const existing = await prisma.asset.findFirst({
@@ -149,6 +150,8 @@ export const update = async (id: string, data: any) => {
   }
 
   const updateData: any = { ...data };
+  delete updateData.status;
+  delete updateData.assignedToId;
   if (data.name) {
     updateData.model = data.name;
     delete updateData.name;
@@ -201,35 +204,38 @@ export const remove = async (id: string) => {
   });
 };
 
-export const assignAsset = async (assetId: string, employeeId: string, assignedBy: string, notes?: string) => {
+export const assignAsset = async (
+  assetId: string,
+  employeeId: string,
+  assignedBy: string,
+  notes?: string,
+  actorRole: string = 'ADMIN'
+) => {
   const employee = await prisma.employee.findUnique({ where: { id: employeeId } });
   if (!employee) throw new AppError(404, 'NOT_FOUND', 'Employee not found');
 
   return prisma.$transaction(async (tx) => {
-    // 1. Check existing state
     const asset = await tx.asset.findUnique({ where: { id: assetId } });
-    
-    if (!asset) {
+
+    if (!asset || asset.deletedAt !== null) {
       throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
     }
-    
-    if (asset.status !== 'AVAILABLE') {
-      throw new AppError(409, 'CONFLICT', `Aset tidak tersedia (status: ${asset.status})`);
-    }
-    
+
+    const transition = assertTransition('assign', asset.status, actorRole);
+
     if (asset.assignedToId !== null) {
       throw new AppError(409, 'CONFLICT', 'Aset sudah dipinjam oleh karyawan lain');
     }
 
-    // 2. Atomic update: only updates if status is STILL 'AVAILABLE' and assignedToId is STILL null
     const updateResult = await tx.asset.updateMany({
       where: {
         id: assetId,
-        status: 'AVAILABLE',
+        deletedAt: null,
+        status: AssetStatus.AVAILABLE,
         assignedToId: null,
       },
       data: {
-        status: 'ASSIGNED',
+        status: transition.to,
         assignedToId: employeeId,
       }
     });
@@ -238,7 +244,6 @@ export const assignAsset = async (assetId: string, employeeId: string, assignedB
       throw new AppError(409, 'CONFLICT', 'Aset sudah di-assign oleh orang lain');
     }
 
-    // 3. Create history record
     await tx.assetAssignment.create({
       data: {
         assetId,
@@ -249,7 +254,22 @@ export const assignAsset = async (assetId: string, employeeId: string, assignedB
       }
     });
 
-    // 4. Return updated asset (since updateMany doesn't return the updated record, we fetch it again, or we can just return a success payload. But the original returned updatedAsset)
+    await tx.assetHistory.create({
+      data: {
+        assetId,
+        actionType: transition.historyActionType,
+        description: notes ? `Aset di-assign ke karyawan (${notes})` : 'Aset di-assign ke karyawan',
+        changedBy: assignedBy,
+        metadata: buildHistoryMetadata({
+          from: asset.status,
+          to: transition.to,
+          reason: notes || undefined,
+          actor: assignedBy,
+          extra: { employeeId },
+        }),
+      }
+    });
+
     const updatedAsset = await tx.asset.findUnique({
       where: { id: assetId },
       include: {
@@ -263,16 +283,22 @@ export const assignAsset = async (assetId: string, employeeId: string, assignedB
   });
 };
 
-export const returnAsset = async (assetId: string, notes?: string) => {
+export const returnAsset = async (
+  assetId: string,
+  notes?: string,
+  actorId: string = 'SYSTEM',
+  actorRole: string = 'ADMIN'
+) => {
   return prisma.$transaction(async (tx) => {
     const asset = await tx.asset.findUnique({ where: { id: assetId } });
-    if (!asset) throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
-    if (asset.status !== 'ASSIGNED') throw new AppError(409, 'CONFLICT', 'Aset tidak dalam status dipinjam, tidak dapat di-return.');
+    if (!asset || asset.deletedAt !== null) throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
+
+    const transition = assertTransition('return', asset.status, actorRole);
 
     const updateResult = await tx.asset.updateMany({
-      where: { id: assetId, status: 'ASSIGNED' },
+      where: { id: assetId, deletedAt: null, status: AssetStatus.ASSIGNED },
       data: {
-        status: 'AVAILABLE',
+        status: transition.to,
         assignedToId: null,
       }
     });
@@ -296,16 +322,48 @@ export const returnAsset = async (assetId: string, notes?: string) => {
       });
     }
 
+    await tx.assetHistory.create({
+      data: {
+        assetId,
+        actionType: transition.historyActionType,
+        description: notes ? `Aset dikembalikan: ${notes}` : 'Aset dikembalikan',
+        changedBy: actorId,
+        metadata: buildHistoryMetadata({
+          from: asset.status,
+          to: transition.to,
+          reason: notes || undefined,
+          actor: actorId,
+          extra: asset.assignedToId ? { previousEmployeeId: asset.assignedToId } : undefined,
+        }),
+      }
+    });
+
     const updatedAsset = await tx.asset.findUnique({ where: { id: assetId } });
     return updatedAsset;
   });
 };
 
-export const startMaintenance = async (assetId: string, data: any, createdBy: string) => {
-  return maintenanceService.startMaintenance(assetId, data, createdBy);
+export const startMaintenance = async (
+  assetId: string,
+  data: any,
+  createdBy: string,
+  actorRole: string = 'ADMIN'
+) => {
+  return maintenanceService.startMaintenance(assetId, data, createdBy, actorRole, 'maintenance/start');
 };
 
-export const completeMaintenance = async (assetId: string, data: any, actor: string = 'SYSTEM') => {
+export const completeMaintenance = async (
+  assetId: string,
+  data: any,
+  actor: string = 'SYSTEM',
+  actorRole: string = 'ADMIN'
+) => {
+  const asset = await prisma.asset.findUnique({ where: { id: assetId } });
+  if (!asset || asset.deletedAt !== null) {
+    throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
+  }
+  assertTransition('maintenance/complete', asset.status, actorRole);
+
   const activeMaintenance = await prisma.maintenanceRecord.findFirst({
     where: { assetId, status: 'IN_PROGRESS' },
     orderBy: { maintenanceDate: 'desc' },
@@ -315,7 +373,7 @@ export const completeMaintenance = async (assetId: string, data: any, actor: str
     throw new AppError(404, 'NOT_FOUND', 'Tidak ada record maintenance yang sedang berjalan');
   }
 
-  await maintenanceService.completeMaintenance(activeMaintenance.id, data, actor);
+  await maintenanceService.completeMaintenance(activeMaintenance.id, data, actor, actorRole);
   return prisma.asset.findUnique({ where: { id: assetId } });
 };
 
