@@ -737,6 +737,48 @@ export default function AssetsPage() {
   // ── Table columns ──
   const columns = React.useMemo(() => [
     {
+      title: 'Foto',
+      key: 'photoUrl',
+      width: 64,
+      render: (_: any, record: any) => {
+        const src = resolveAssetPhotoUrl(record.photoUrl);
+        if (!src) {
+          return (
+            <div
+              title="Belum ada foto"
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 6,
+                border: `1px dashed ${c.border}`,
+                backgroundColor: c.bg,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: c.textMuted,
+              }}
+            >
+              <PictureOutlined style={{ fontSize: 16 }} />
+            </div>
+          );
+        }
+        return (
+          <Image
+            src={src}
+            alt={record.model}
+            width={40}
+            height={40}
+            style={{
+              objectFit: 'cover',
+              borderRadius: 6,
+              border: `1px solid ${c.border}`,
+              display: 'block',
+            }}
+          />
+        );
+      },
+    },
+    {
       title: 'Asset Tag',
       dataIndex: 'assetTag',
       key: 'assetTag',

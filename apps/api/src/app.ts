@@ -18,8 +18,8 @@ const allowedOrigins = (env.FRONTEND_URL || 'http://localhost:3000')
   .map((origin) => origin.trim())
   .filter(Boolean);
 
-// Security middlewares
-app.use(helmet());
+// Security middlewares (izinkan resource statis /uploads dimuat oleh frontend pada origin berbeda port)
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors({
   origin: allowedOrigins.length > 0 ? allowedOrigins : ['http://localhost:3000'],
   credentials: true,
