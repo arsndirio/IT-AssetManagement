@@ -39,3 +39,6 @@ Thumbs.db
 
 # Testing
 coverage
+
+# Database backups
+backups/
