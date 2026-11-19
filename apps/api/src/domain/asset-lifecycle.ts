@@ -4,6 +4,7 @@ import { AppError } from '../utils/app-error';
 export type LifecycleAction =
   | 'assign'
   | 'return'
+  | 'transfer'
   | 'maintenance/start'
   | 'portal/report-issue'
   | 'maintenance/complete'
@@ -25,6 +26,20 @@ export interface TransitionRule {
  * Single source of truth for asset lifecycle state transitions and allowed roles.
  */
 export const ASSET_TRANSITIONS: readonly TransitionRule[] = [
+  {
+    from: AssetStatus.AVAILABLE,
+    to: AssetStatus.AVAILABLE,
+    action: 'transfer',
+    roles: ['ADMIN', 'IT_STAFF'],
+    historyActionType: HistoryActionType.TRANSFERRED,
+  },
+  {
+    from: AssetStatus.ASSIGNED,
+    to: AssetStatus.ASSIGNED,
+    action: 'transfer',
+    roles: ['ADMIN', 'IT_STAFF'],
+    historyActionType: HistoryActionType.TRANSFERRED,
+  },
   {
     from: AssetStatus.AVAILABLE,
     to: AssetStatus.ASSIGNED,
@@ -165,6 +180,8 @@ const buildConflictMessage = (action: LifecycleAction, currentStatus: AssetStatu
       return `Aset tidak tersedia (status: ${currentStatus})`;
     case 'return':
       return 'Aset tidak dalam status dipinjam, tidak dapat di-return.';
+    case 'transfer':
+      return `Transfer tidak dapat dilakukan pada aset berstatus ${currentStatus}.`;
     case 'maintenance/start':
     case 'portal/report-issue':
       return 'Aset tidak dalam kondisi yang valid untuk memulai maintenance.';
@@ -207,6 +224,56 @@ export const assertTransition = (
   }
 
   return matchedRule;
+};
+
+export interface TransferGuardInput {
+  currentStatus: AssetStatus;
+  currentEmployeeId: string | null;
+  currentLocationId: string;
+  toEmployeeId?: string;
+  toLocationId?: string;
+  role: string;
+}
+
+/**
+ * Domain guard for full asset transfer (custody transfer and/or location relocation).
+ */
+export const assertTransferTransition = (input: TransferGuardInput) => {
+  const rule = assertTransition('transfer', input.currentStatus, input.role);
+  const { currentStatus, currentEmployeeId, currentLocationId, toEmployeeId, toLocationId } = input;
+
+  if (!toEmployeeId && !toLocationId) {
+    throw new AppError(400, 'BAD_REQUEST', 'Minimal salah satu tujuan (karyawan atau lokasi) harus diisi.');
+  }
+
+  if (toEmployeeId && currentStatus !== AssetStatus.ASSIGNED) {
+    throw new AppError(
+      409,
+      'CONFLICT',
+      'Transfer pemegang (custody) hanya dapat dilakukan pada aset berstatus ASSIGNED.'
+    );
+  }
+
+  if (toEmployeeId && toEmployeeId === currentEmployeeId) {
+    if (!toLocationId || toLocationId === currentLocationId) {
+      throw new AppError(409, 'CONFLICT', 'Tidak ada perubahan pemegang maupun lokasi tujuan (no-op).');
+    }
+    throw new AppError(
+      409,
+      'CONFLICT',
+      'Aset sudah di-assign ke karyawan tersebut; kosongkan karyawan tujuan bila hanya ingin memindahkan lokasi.'
+    );
+  }
+
+  if (!toEmployeeId && toLocationId && toLocationId === currentLocationId) {
+    throw new AppError(409, 'CONFLICT', 'Tidak ada perubahan lokasi tujuan (aset sudah berada di lokasi tersebut).');
+  }
+
+  return {
+    rule,
+    hasCustodyTransfer: Boolean(toEmployeeId),
+    hasLocationTransfer: Boolean(toLocationId && toLocationId !== currentLocationId),
+  };
 };
 
 /**

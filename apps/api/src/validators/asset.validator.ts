@@ -61,7 +61,27 @@ export const completeMaintenanceSchema = z.object({
   notes: z.string().optional().or(z.literal('')).transform(v => v === '' ? undefined : v),
 });
 
-export const transferAssetSchema = z.object({
-  newEmployeeId: z.string().uuid('Invalid employee ID'),
-  reason: z.string().optional(),
-});
+export const transferAssetSchema = z
+  .object({
+    toEmployeeId: z
+      .string()
+      .uuid('Invalid employee ID')
+      .optional()
+      .or(z.literal('').transform(() => undefined))
+      .or(z.null().transform(() => undefined)),
+    toLocationId: z
+      .string()
+      .uuid('Invalid location ID')
+      .optional()
+      .or(z.literal('').transform(() => undefined))
+      .or(z.null().transform(() => undefined)),
+    reason: z
+      .string({ required_error: 'Alasan transfer wajib diisi' })
+      .trim()
+      .min(5, 'Alasan transfer minimal 5 karakter')
+      .max(500, 'Alasan transfer maksimal 500 karakter'),
+  })
+  .refine((data) => Boolean(data.toEmployeeId || data.toLocationId), {
+    message: 'Minimal salah satu tujuan (karyawan atau lokasi) harus diisi',
+    path: ['toEmployeeId'],
+  });

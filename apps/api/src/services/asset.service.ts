@@ -2,7 +2,12 @@ import { AssetStatus, AssetCondition } from '@prisma/client';
 import prisma from '../prisma/client';
 import * as maintenanceService from './maintenance.service';
 import { AppError } from '../utils/app-error';
-import { assertTransition, buildHistoryMetadata, LifecycleAction } from '../domain/asset-lifecycle';
+import {
+  assertTransition,
+  assertTransferTransition,
+  buildHistoryMetadata,
+  LifecycleAction,
+} from '../domain/asset-lifecycle';
 
 export const getAll = async (query: any = {}) => {
   const page = parseInt(query.page as string) || 1;
@@ -105,6 +110,15 @@ export const getById = async (id: string) => {
         orderBy: { maintenanceDate: 'desc' },
         include: { vendor: true }
       },
+      transfers: {
+        orderBy: { transferDate: 'desc' },
+        include: {
+          fromEmployee: { include: { user: { select: { id: true, fullName: true } } } },
+          toEmployee: { include: { user: { select: { id: true, fullName: true } } } },
+          fromLocation: { select: { id: true, name: true } },
+          toLocation: { select: { id: true, name: true } },
+        },
+      },
       histories: {
         orderBy: { createdAt: 'desc' },
       },
@@ -114,7 +128,10 @@ export const getById = async (id: string) => {
 
   const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const actorIds = Array.from(
-    new Set(asset.histories.map((h) => h.changedBy).filter((v) => uuidPattern.test(v)))
+    new Set([
+      ...asset.histories.map((h) => h.changedBy),
+      ...asset.transfers.map((t) => t.transferredBy),
+    ].filter((v) => uuidPattern.test(v)))
   );
   const actors = actorIds.length
     ? await prisma.user.findMany({
@@ -126,6 +143,10 @@ export const getById = async (id: string) => {
 
   return {
     ...asset,
+    transfers: asset.transfers.map((t) => ({
+      ...t,
+      transferredByName: actorMap.get(t.transferredBy) ?? null,
+    })),
     histories: asset.histories.map((h) => ({
       ...h,
       actorName: actorMap.get(h.changedBy) ?? null,
@@ -535,87 +556,160 @@ export const completeMaintenance = async (
   return prisma.asset.findUnique({ where: { id: assetId } });
 };
 
-export const transferAsset = async (assetId: string, newEmployeeId: string, actorId: string, reason?: string) => {
-  return prisma.$transaction(async (tx) => {
-    // 1. Validasi State Awal
-    const asset = await tx.asset.findUnique({ where: { id: assetId } });
-    if (!asset) throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
-    if (asset.status !== 'ASSIGNED') {
-      throw new AppError(409, 'CONFLICT', 'Aset harus dalam status dipinjam untuk ditransfer.');
-    }
-    if (asset.assignedToId === newEmployeeId) {
-      throw new AppError(409, 'CONFLICT', 'Aset sudah di-assign ke karyawan tersebut.');
-    }
+export interface TransferAssetDto {
+  toEmployeeId?: string;
+  toLocationId?: string;
+  reason: string;
+}
 
-    const newEmployee = await tx.employee.findUnique({ where: { id: newEmployeeId } });
-    if (!newEmployee) throw new AppError(404, 'NOT_FOUND', 'Karyawan tujuan tidak ditemukan');
+export const transferAsset = async (
+  assetId: string,
+  dto: TransferAssetDto,
+  actorId: string,
+  actorRole: string = 'ADMIN'
+) => {
+  return prisma.$transaction(async (tx) => {
+    const asset = await tx.asset.findUnique({ where: { id: assetId } });
+    if (!asset || asset.deletedAt !== null) {
+      throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
+    }
 
     const oldEmployeeId = asset.assignedToId;
+    const oldLocationId = asset.locationId;
 
-    // 2. Eksekusi Atomik
-    const updateResult = await tx.asset.updateMany({
-      where: { id: assetId, status: 'ASSIGNED', assignedToId: oldEmployeeId },
-      data: {
-        assignedToId: newEmployeeId,
+    const { rule, hasCustodyTransfer, hasLocationTransfer } = assertTransferTransition({
+      currentStatus: asset.status,
+      currentEmployeeId: oldEmployeeId,
+      currentLocationId: oldLocationId,
+      toEmployeeId: dto.toEmployeeId,
+      toLocationId: dto.toLocationId,
+      role: actorRole,
+    });
+
+    if (dto.toEmployeeId) {
+      const targetEmployee = await tx.employee.findUnique({
+        where: { id: dto.toEmployeeId },
+        include: { user: { select: { id: true, isActive: true } } },
+      });
+      if (!targetEmployee) {
+        throw new AppError(404, 'NOT_FOUND', 'Karyawan tujuan tidak ditemukan');
       }
+      if (!targetEmployee.user?.isActive) {
+        throw new AppError(409, 'CONFLICT', 'Karyawan tujuan tidak aktif');
+      }
+    }
+
+    if (dto.toLocationId) {
+      const targetLocation = await tx.location.findUnique({
+        where: { id: dto.toLocationId },
+      });
+      if (!targetLocation) {
+        throw new AppError(404, 'NOT_FOUND', 'Lokasi tujuan tidak ditemukan');
+      }
+    }
+
+    const nextEmployeeId = hasCustodyTransfer ? dto.toEmployeeId! : oldEmployeeId;
+    const nextLocationId = hasLocationTransfer ? dto.toLocationId! : oldLocationId;
+
+    const updateData: { assignedToId?: string; locationId?: string } = {};
+    if (hasCustodyTransfer) {
+      updateData.assignedToId = nextEmployeeId!;
+    }
+    if (hasLocationTransfer) {
+      updateData.locationId = nextLocationId;
+    }
+
+    const updateResult = await tx.asset.updateMany({
+      where: {
+        id: assetId,
+        deletedAt: null,
+        status: asset.status,
+        locationId: oldLocationId,
+        assignedToId: asset.status === AssetStatus.ASSIGNED ? oldEmployeeId : null,
+      },
+      data: updateData,
     });
 
     if (updateResult.count === 0) {
-      throw new AppError(409, 'CONFLICT', 'Status aset berubah saat proses transfer.');
+      throw new AppError(409, 'CONFLICT', 'Status atau posisi aset berubah saat proses transfer.');
     }
 
-    // 3. Update active assignment untuk employee lama dan buat assignment baru (atau history)
-    const activeAssignment = await tx.assetAssignment.findFirst({
-      where: { assetId, employeeId: oldEmployeeId || undefined, returnedDate: null },
-      orderBy: { assignedDate: 'desc' }
-    });
+    if (hasCustodyTransfer) {
+      const activeAssignment = await tx.assetAssignment.findFirst({
+        where: { assetId, employeeId: oldEmployeeId || undefined, returnedDate: null },
+        orderBy: { assignedDate: 'desc' },
+      });
 
-    if (activeAssignment) {
-      await tx.assetAssignment.update({
-        where: { id: activeAssignment.id },
-        data: { returnedDate: new Date(), notes: `[Auto-Return] Ditransfer ke karyawan baru. ${reason || ''}` }
+      if (activeAssignment) {
+        await tx.assetAssignment.update({
+          where: { id: activeAssignment.id },
+          data: {
+            returnedDate: new Date(),
+            notes: activeAssignment.notes
+              ? `${activeAssignment.notes}\n[Transfer] ${dto.reason}`
+              : `[Transfer] ${dto.reason}`,
+          },
+        });
+      }
+
+      await tx.assetAssignment.create({
+        data: {
+          assetId,
+          employeeId: nextEmployeeId!,
+          assignedDate: new Date(),
+          assignedBy: actorId,
+          notes: `[Transfer] ${dto.reason}`,
+        },
       });
     }
 
-    await tx.assetAssignment.create({
-      data: {
-        assetId,
-        employeeId: newEmployeeId,
-        assignedDate: new Date(),
-        assignedBy: actorId,
-        notes: reason || 'Transfer otomatis',
-      }
-    });
+    const transferSummary =
+      hasCustodyTransfer && hasLocationTransfer
+        ? 'Pemindahan pemegang & relokasi aset'
+        : hasCustodyTransfer
+          ? 'Pemindahan pemegang aset'
+          : 'Relokasi lokasi aset';
 
-    // 4. Buat History / Audit Log
     await tx.assetHistory.create({
       data: {
-        assetId: assetId,
-        actionType: 'TRANSFERRED',
-        description: reason || 'Aset ditransfer ke karyawan baru',
+        assetId,
+        actionType: rule.historyActionType,
+        description: `${transferSummary}: ${dto.reason}`,
         changedBy: actorId,
-      }
+        metadata: buildHistoryMetadata({
+          from: asset.status,
+          to: rule.to,
+          reason: dto.reason,
+          actor: actorId,
+          extra: {
+            fromEmployeeId: oldEmployeeId,
+            toEmployeeId: nextEmployeeId,
+            fromLocationId: oldLocationId,
+            toLocationId: nextLocationId,
+          },
+        }),
+      },
     });
 
-    // Buat AssetTransfer record yang native
     await tx.assetTransfer.create({
       data: {
-        assetId: assetId,
+        assetId,
         fromEmployeeId: oldEmployeeId,
-        toEmployeeId: newEmployeeId,
-        fromLocationId: asset.locationId,
-        toLocationId: asset.locationId,
+        toEmployeeId: nextEmployeeId,
+        fromLocationId: oldLocationId,
+        toLocationId: nextLocationId,
         transferDate: new Date(),
-        reason: reason,
-        transferredBy: actorId
-      }
+        reason: dto.reason,
+        transferredBy: actorId,
+      },
     });
 
-    const updatedAsset = await tx.asset.findUnique({
+    return tx.asset.findUnique({
       where: { id: assetId },
-      include: { assignedTo: { include: { user: true } } }
+      include: {
+        location: true,
+        assignedTo: { include: { user: true, department: true } },
+      },
     });
-    
-    return updatedAsset;
   });
 };

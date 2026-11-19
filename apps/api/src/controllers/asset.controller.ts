@@ -128,11 +128,14 @@ export const completeMaintenance = asyncHandler(async (req: Request, res: Respon
 });
 
 export const transferAssetHandler = asyncHandler(async (req: Request, res: Response) => {
-  const actorId = (req as any).user?.userId || 'SYSTEM';
-  const { newEmployeeId, reason } = req.body;
-  if (!newEmployeeId) {
-    throw new AppError(400, 'BAD_REQUEST', 'newEmployeeId is required');
-  }
-  const data = await assetService.transferAsset(req.params.id, newEmployeeId, actorId, reason);
+  const actorId = req.user?.userId || 'SYSTEM';
+  const actorRole = req.user?.roleName || '';
+  const { toEmployeeId, toLocationId, reason } = req.body;
+  const data = await assetService.transferAsset(
+    req.params.id,
+    { toEmployeeId, toLocationId, reason },
+    actorId,
+    actorRole
+  );
   return sendSuccess(res, data, 'Asset transferred successfully');
 });
