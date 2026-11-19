@@ -11,13 +11,18 @@ import {
   UploadOutlined, PictureOutlined, UserAddOutlined, RollbackOutlined,
   ClockCircleOutlined, ToolOutlined, CheckCircleOutlined,
   FileExcelOutlined, FilePdfOutlined, DownOutlined, ExportOutlined,
-  SwapOutlined, MoreOutlined, ReloadOutlined, CaretRightOutlined
+  SwapOutlined, MoreOutlined, ReloadOutlined, CaretRightOutlined,
+  WarningOutlined, QuestionCircleOutlined, StopOutlined,
+  CloseCircleOutlined, UndoOutlined
 } from '@ant-design/icons';
 import {
   useAssets, useCreateAsset, useUpdateAsset, useDeleteAsset,
   useUploadAssetPhoto, useAssignAsset, useReturnAsset, useAssetById,
-  useStartMaintenance, useCompleteMaintenance, useTransferAsset
+  useStartMaintenance, useCompleteMaintenance, useTransferAsset,
+  useMarkAssetDamaged, useMarkAssetLost, useRestoreAsset, useRetireAsset
 } from '@/hooks/use-assets';
+import { useCancelMaintenanceRecord } from '@/hooks/use-maintenance';
+import ReasonModal from '@/components/ReasonModal';
 import { useCategories, useBrands, useLocations, useVendors } from '@/hooks/use-master-data';
 import { useEmployees } from '@/hooks/use-employees';
 import { useAuthStore } from '@/stores/auth-store';
@@ -50,15 +55,19 @@ const c = {
   purple: '#7c3aed',
   purpleBg: '#f5f3ff',
   purpleBorder: '#ddd6fe',
+  damaged: '#ea580c',
+  damagedBg: '#fff7ed',
+  damagedBorder: '#fed7aa',
 };
 
 // ─── Status helpers ────────────────────────────────────────────────────────────
 const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; border: string }> = {
-  AVAILABLE:        { label: 'Tersedia',    color: c.success, bg: c.successBg, border: c.successBorder },
-  ASSIGNED:         { label: 'Dipakai',     color: c.brand,   bg: c.brandLight, border: 'rgba(0,156,207,0.2)' },
-  UNDER_MAINTENANCE:{ label: 'Maintenance', color: c.warning, bg: c.warningBg, border: c.warningBorder },
-  MAINTENANCE:      { label: 'Maintenance', color: c.warning, bg: c.warningBg, border: c.warningBorder },
-  RETIRED:          { label: 'Pensiun',     color: c.neutral, bg: c.neutralBg, border: c.neutralBorder },
+  AVAILABLE:         { label: 'Tersedia',    color: c.success, bg: c.successBg,  border: c.successBorder },
+  ASSIGNED:          { label: 'Dipakai',     color: c.brand,   bg: c.brandLight, border: 'rgba(0,156,207,0.2)' },
+  UNDER_MAINTENANCE: { label: 'Maintenance', color: c.warning, bg: c.warningBg,  border: c.warningBorder },
+  DAMAGED:           { label: 'Rusak',       color: c.damaged, bg: c.damagedBg,  border: c.damagedBorder },
+  LOST:              { label: 'Hilang',      color: c.danger,  bg: c.dangerBg,   border: c.dangerBorder },
+  RETIRED:           { label: 'Pensiun',     color: c.neutral, bg: c.neutralBg,  border: c.neutralBorder },
 };
 
 function StatusBadge({ status }: { status: string }) {
@@ -83,8 +92,81 @@ const STATUS_TABS = [
   { key: 'AVAILABLE', label: 'Tersedia' },
   { key: 'ASSIGNED', label: 'Dipakai' },
   { key: 'UNDER_MAINTENANCE', label: 'Maintenance' },
+  { key: 'DAMAGED', label: 'Rusak' },
+  { key: 'LOST', label: 'Hilang' },
   { key: 'RETIRED', label: 'Pensiun' },
 ];
+
+type ReasonActionType = 'mark-damaged' | 'mark-lost' | 'restore' | 'retire' | 'cancel-maintenance';
+
+const REASON_MODAL_META: Record<ReasonActionType, {
+  title: string;
+  description: (status?: string) => string;
+  confirmText: string;
+  placeholder: string;
+  danger: boolean;
+  accentColor: string;
+}> = {
+  'mark-damaged': {
+    title: 'Tandai Aset Rusak (DAMAGED)',
+    description: (status) =>
+      status === 'ASSIGNED'
+        ? 'Aset akan ditandai rusak dan peminjaman aktif otomatis dikembalikan ([Auto-Return]).'
+        : 'Aset akan dipindahkan ke status Rusak (DAMAGED).',
+    confirmText: 'Tandai Rusak',
+    placeholder: 'Contoh: Layar retak karena terjatuh saat mobilisasi',
+    danger: false,
+    accentColor: c.damaged,
+  },
+  'mark-lost': {
+    title: 'Tandai Aset Hilang (LOST)',
+    description: (status) =>
+      status === 'ASSIGNED'
+        ? 'Aset akan ditandai hilang dan peminjaman aktif otomatis ditutup ([Auto-Return] Marked lost).'
+        : 'Aset akan ditandai Hilang (LOST). Pastikan pemeriksaan fisik sudah dilakukan.',
+    confirmText: 'Tandai Hilang',
+    placeholder: 'Contoh: Tidak ditemukan saat stok opname Q4 di Gudang',
+    danger: true,
+    accentColor: c.danger,
+  },
+  restore: {
+    title: 'Pulihkan Aset ke Tersedia',
+    description: () => 'Aset akan dipulihkan ke status Tersedia (AVAILABLE) dan siap digunakan kembali.',
+    confirmText: 'Pulihkan Aset',
+    placeholder: 'Contoh: Perangkat ditemukan kembali dalam kondisi baik',
+    danger: false,
+    accentColor: c.success,
+  },
+  retire: {
+    title: 'Pensiunkan Aset (RETIRED)',
+    description: () => 'Peringatan: Status Pensiun (RETIRED) bersifat final. Aset tidak dapat diubah ke status lain setelah ini.',
+    confirmText: 'Konfirmasi Retire',
+    placeholder: 'Contoh: Usia pakai habis dan tidak ekonomis untuk diperbaiki',
+    danger: true,
+    accentColor: c.danger,
+  },
+  'cancel-maintenance': {
+    title: 'Batalkan Maintenance',
+    description: () => 'Record maintenance aktif akan dibatalkan (CANCELLED) dan aset dikembalikan ke status Tersedia (AVAILABLE).',
+    confirmText: 'Batalkan Maintenance',
+    placeholder: 'Contoh: Salah input tiket atau perbaikan dibatalkan vendor',
+    danger: true,
+    accentColor: c.danger,
+  },
+};
+
+const HISTORY_ACTION_LABELS: Record<string, { label: string; color: string }> = {
+  CREATED:               { label: 'Dibuat',              color: 'blue' },
+  UPDATED:               { label: 'Diperbarui',          color: 'cyan' },
+  ASSIGNED:              { label: 'Di-assign',           color: 'blue' },
+  UNASSIGNED:            { label: 'Dikembalikan',        color: 'green' },
+  TRANSFERRED:           { label: 'Ditransfer',          color: 'purple' },
+  MAINTENANCE_STARTED:   { label: 'Mulai Maintenance',   color: 'orange' },
+  MAINTENANCE_COMPLETED: { label: 'Selesai Maintenance', color: 'green' },
+  STATUS_CHANGED:        { label: 'Perubahan Status',    color: 'gold' },
+  RETIRED:               { label: 'Dipensiunkan',        color: 'default' },
+  RESTORED:              { label: 'Dipulihkan',          color: 'green' },
+};
 
 // ─── Asset context info panel inside modals ───────────────────────────────────
 function AssetInfoBanner({ asset, accentColor = c.brand }: { asset: any; accentColor?: string }) {
@@ -129,6 +211,7 @@ export default function AssetsPage() {
   const [isStartMaintModalOpen, setIsStartMaintModalOpen] = useState(false);
   const [isCompleteMaintModalOpen, setIsCompleteMaintModalOpen] = useState(false);
   const [isTransferModalOpen, setIsTransferModalOpen]     = useState(false);
+  const [reasonAction, setReasonAction]                   = useState<ReasonActionType | null>(null);
 
   // ── Entity state ──
   const [editingId, setEditingId]           = useState<string | null>(null);
@@ -196,6 +279,11 @@ export default function AssetsPage() {
   const startMaintMutation    = useStartMaintenance();
   const completeMaintMutation = useCompleteMaintenance();
   const transferMutation      = useTransferAsset();
+  const markDamagedMutation   = useMarkAssetDamaged();
+  const markLostMutation      = useMarkAssetLost();
+  const restoreMutation       = useRestoreAsset();
+  const retireMutation        = useRetireAsset();
+  const cancelMaintMutation   = useCancelMaintenanceRecord();
 
   // ── Handlers ──
   const handleOpenModal = (record?: any) => {
@@ -209,7 +297,6 @@ export default function AssetsPage() {
         brandId:        record.brandId,
         locationId:     record.locationId,
         vendorId:       record.vendorId,
-        status:         record.status,
         purchaseCost:   record.purchasePrice ? Number(record.purchasePrice) : undefined,
         purchaseDate:   record.purchaseDate  ? dayjs(record.purchaseDate)  : undefined,
         warrantyExpiry: record.warrantyExpiry ? dayjs(record.warrantyExpiry) : undefined,
@@ -233,46 +320,122 @@ export default function AssetsPage() {
       purchaseDate:   values.purchaseDate?.toISOString(),
       warrantyExpiry: values.warrantyExpiry?.toISOString(),
     };
-    if (editingId) {
-      await updateMutation.mutateAsync({ id: editingId, data: payload });
-    } else {
-      await createMutation.mutateAsync(payload);
+    try {
+      if (editingId) {
+        await updateMutation.mutateAsync({ id: editingId, data: payload });
+      } else {
+        await createMutation.mutateAsync(payload);
+      }
+      handleCloseModal();
+    } catch {
+      // Error toast ditangani oleh mutation hook onError
     }
-    handleCloseModal();
   };
 
-  const handleDelete = async (id: string) => { await deleteMutation.mutateAsync(id); };
+  const handleDelete = async (id: string) => {
+    try {
+      await deleteMutation.mutateAsync(id);
+    } catch {
+      // Error toast ditangani oleh mutation hook onError
+    }
+  };
 
   const handleOpenUploadModal = (id: string) => { setUploadingId(id); setFileList([]); setIsUploadModalOpen(true); };
   const handleUploadSubmit = async () => {
     if (!fileList.length) { message.error('Pilih foto terlebih dahulu'); return; }
-    await uploadMutation.mutateAsync({ id: uploadingId as string, file: fileList[0].originFileObj });
-    setIsUploadModalOpen(false);
+    try {
+      await uploadMutation.mutateAsync({ id: uploadingId as string, file: fileList[0].originFileObj });
+      setIsUploadModalOpen(false);
+    } catch {
+      // Error toast ditangani oleh mutation hook onError
+    }
   };
 
   const handleOpenAssignModal  = (r: any) => { setActiveAsset(r); assignForm.resetFields();  setIsAssignModalOpen(true);  };
-  const handleAssignSubmit     = async (v: any) => { await assignMutation.mutateAsync({ id: activeAsset.id, employeeId: v.employeeId, notes: v.notes }); setIsAssignModalOpen(false); };
+  const handleAssignSubmit     = async (v: any) => {
+    try {
+      await assignMutation.mutateAsync({ id: activeAsset.id, employeeId: v.employeeId, notes: v.notes });
+      setIsAssignModalOpen(false);
+    } catch {
+      // Error toast ditangani oleh mutation hook onError; cegah unhandled promise rejection saat 409
+    }
+  };
 
   const handleOpenReturnModal  = (r: any) => { setActiveAsset(r); returnForm.resetFields();  setIsReturnModalOpen(true);  };
-  const handleReturnSubmit     = async (v: any) => { await returnMutation.mutateAsync({ id: activeAsset.id, notes: v.notes }); setIsReturnModalOpen(false); };
+  const handleReturnSubmit     = async (v: any) => {
+    try {
+      await returnMutation.mutateAsync({ id: activeAsset.id, notes: v.notes });
+      setIsReturnModalOpen(false);
+    } catch {
+      // Error toast ditangani oleh mutation hook onError
+    }
+  };
 
   const handleOpenTransferModal = (r: any) => { setActiveAsset(r); transferForm.resetFields(); setIsTransferModalOpen(true); };
-  const handleTransferSubmit    = async (v: any) => { await transferMutation.mutateAsync({ id: activeAsset.id, newEmployeeId: v.newEmployeeId, reason: v.reason }); setIsTransferModalOpen(false); };
+  const handleTransferSubmit    = async (v: any) => {
+    try {
+      await transferMutation.mutateAsync({ id: activeAsset.id, newEmployeeId: v.newEmployeeId, reason: v.reason });
+      setIsTransferModalOpen(false);
+    } catch {
+      // Error toast ditangani oleh mutation hook onError
+    }
+  };
 
   const handleOpenHistoryModal  = (r: any) => { setActiveAsset(r); setHistoryAssetId(r.id); setIsHistoryModalOpen(true); };
   const handleCloseHistoryModal = () => { setIsHistoryModalOpen(false); setHistoryAssetId(null); };
 
   const handleOpenStartMaintModal    = (r: any) => { setActiveAsset(r); startMaintForm.resetFields(); setIsStartMaintModalOpen(true); };
   const handleStartMaintSubmit       = async (v: any) => {
-    await startMaintMutation.mutateAsync({ id: activeAsset.id, data: { vendorId: v.vendorId, startDate: v.startDate.toISOString(), notes: v.notes } });
-    setIsStartMaintModalOpen(false);
+    try {
+      await startMaintMutation.mutateAsync({ id: activeAsset.id, data: { vendorId: v.vendorId, startDate: v.startDate.toISOString(), notes: v.notes } });
+      setIsStartMaintModalOpen(false);
+    } catch {
+      // Error toast ditangani oleh mutation hook onError
+    }
   };
 
   const handleOpenCompleteMaintModal = (r: any) => { setActiveAsset(r); completeMaintForm.resetFields(); setIsCompleteMaintModalOpen(true); };
   const handleCompleteMaintSubmit    = async (v: any) => {
-    await completeMaintMutation.mutateAsync({ id: activeAsset.id, data: { endDate: v.endDate.toISOString(), cost: v.cost, notes: v.notes } });
-    setIsCompleteMaintModalOpen(false);
+    try {
+      await completeMaintMutation.mutateAsync({ id: activeAsset.id, data: { endDate: v.endDate.toISOString(), cost: v.cost, notes: v.notes } });
+      setIsCompleteMaintModalOpen(false);
+    } catch {
+      // Error toast ditangani oleh mutation hook onError
+    }
   };
+
+  const handleOpenReasonModal = (r: any, action: ReasonActionType) => {
+    setActiveAsset(r);
+    setReasonAction(action);
+  };
+
+  const handleReasonConfirm = async (reason: string) => {
+    if (!activeAsset || !reasonAction) return;
+    if (reasonAction === 'mark-damaged') {
+      await markDamagedMutation.mutateAsync({ id: activeAsset.id, reason });
+    } else if (reasonAction === 'mark-lost') {
+      await markLostMutation.mutateAsync({ id: activeAsset.id, reason });
+    } else if (reasonAction === 'restore') {
+      await restoreMutation.mutateAsync({ id: activeAsset.id, reason });
+    } else if (reasonAction === 'retire') {
+      await retireMutation.mutateAsync({ id: activeAsset.id, reason });
+    } else if (reasonAction === 'cancel-maintenance') {
+      const maintId = activeAsset?.maintenance?.[0]?.id;
+      if (!maintId) {
+        message.error('Record maintenance aktif tidak ditemukan');
+        return;
+      }
+      await cancelMaintMutation.mutateAsync({ id: maintId, reason });
+    }
+    setReasonAction(null);
+  };
+
+  const isReasonLoading =
+    markDamagedMutation.isPending ||
+    markLostMutation.isPending ||
+    restoreMutation.isPending ||
+    retireMutation.isPending ||
+    cancelMaintMutation.isPending;
 
   // ── Export ──
   const prepareExportData = () => assets.map((item: any) => ({
@@ -337,16 +500,150 @@ export default function AssetsPage() {
     setPage(1);
   };
 
-  // ── Row action menu builder ──
+  // ── Row action menu builder (kontekstual: status x role) ──
   const buildRowActions = (record: any) => {
-    const moreItems: any[] = [
-      { key: 'history',    label: 'Riwayat',        icon: <ClockCircleOutlined />, onClick: () => handleOpenHistoryModal(record) },
-      { key: 'upload',     label: 'Upload Foto',     icon: <PictureOutlined />,    onClick: () => handleOpenUploadModal(record.id) },
-      { key: 'edit',       label: 'Edit Aset',       icon: <EditOutlined />,       onClick: () => handleOpenModal(record) },
+    const status = record.status;
+
+    // Baris RETIRED bersifat terminal: tidak ada aksi sama sekali
+    if (status === 'RETIRED') {
+      return <span style={{ color: c.textMuted, fontSize: 12 }}>—</span>;
+    }
+
+    const primaryActions: React.ReactNode[] = [];
+    const lifecycleItems: any[] = [];
+
+    if (status === 'AVAILABLE') {
+      primaryActions.push(
+        <Button
+          key="assign" size="small" type="primary"
+          style={{ backgroundColor: c.brand, borderColor: c.brand }}
+          icon={<UserAddOutlined />}
+          onClick={() => handleOpenAssignModal(record)}
+        >Assign</Button>
+      );
+      lifecycleItems.push(
+        {
+          key: 'maintenance',
+          label: 'Mulai Maintenance',
+          icon: <ToolOutlined style={{ color: c.warning }} />,
+          onClick: () => handleOpenStartMaintModal(record),
+        },
+        {
+          key: 'mark-damaged',
+          label: 'Tandai Rusak',
+          icon: <WarningOutlined style={{ color: c.damaged }} />,
+          onClick: () => handleOpenReasonModal(record, 'mark-damaged'),
+        },
+        {
+          key: 'mark-lost',
+          label: <span style={{ color: c.danger }}>Tandai Hilang</span>,
+          icon: <QuestionCircleOutlined style={{ color: c.danger }} />,
+          onClick: () => handleOpenReasonModal(record, 'mark-lost'),
+        }
+      );
+    }
+
+    if (status === 'ASSIGNED') {
+      primaryActions.push(
+        <Button
+          key="return" size="small"
+          style={{ backgroundColor: c.warning, borderColor: c.warning, color: '#fff' }}
+          icon={<RollbackOutlined />}
+          onClick={() => handleOpenReturnModal(record)}
+        >Return</Button>,
+        <Button
+          key="transfer" size="small"
+          style={{ backgroundColor: c.purple, borderColor: c.purple, color: '#fff' }}
+          icon={<SwapOutlined />}
+          onClick={() => handleOpenTransferModal(record)}
+        >Transfer</Button>
+      );
+      lifecycleItems.push(
+        {
+          key: 'maintenance',
+          label: 'Mulai Maintenance',
+          icon: <ToolOutlined style={{ color: c.warning }} />,
+          onClick: () => handleOpenStartMaintModal(record),
+        },
+        {
+          key: 'mark-damaged',
+          label: 'Tandai Rusak',
+          icon: <WarningOutlined style={{ color: c.damaged }} />,
+          onClick: () => handleOpenReasonModal(record, 'mark-damaged'),
+        },
+        {
+          key: 'mark-lost',
+          label: <span style={{ color: c.danger }}>Tandai Hilang</span>,
+          icon: <QuestionCircleOutlined style={{ color: c.danger }} />,
+          onClick: () => handleOpenReasonModal(record, 'mark-lost'),
+        }
+      );
+    }
+
+    if (status === 'UNDER_MAINTENANCE') {
+      primaryActions.push(
+        <Button
+          key="complete-maint" size="small" type="primary"
+          style={{ backgroundColor: c.success, borderColor: c.success }}
+          icon={<CheckCircleOutlined />}
+          onClick={() => handleOpenCompleteMaintModal(record)}
+        >Selesai Servis</Button>
+      );
+      if (record.maintenance?.[0]?.id) {
+        lifecycleItems.push({
+          key: 'cancel-maintenance',
+          label: <span style={{ color: c.danger }}>Batalkan Maintenance</span>,
+          icon: <CloseCircleOutlined style={{ color: c.danger }} />,
+          onClick: () => handleOpenReasonModal(record, 'cancel-maintenance'),
+        });
+      }
+    }
+
+    if (status === 'DAMAGED') {
+      primaryActions.push(
+        <Button
+          key="maintenance" size="small"
+          style={{ backgroundColor: c.warning, borderColor: c.warning, color: '#fff' }}
+          icon={<ToolOutlined />}
+          onClick={() => handleOpenStartMaintModal(record)}
+        >Maintenance</Button>,
+        <Button
+          key="restore" size="small" type="primary"
+          style={{ backgroundColor: c.success, borderColor: c.success }}
+          icon={<UndoOutlined />}
+          onClick={() => handleOpenReasonModal(record, 'restore')}
+        >Pulihkan</Button>
+      );
+    }
+
+    if (status === 'LOST') {
+      primaryActions.push(
+        <Button
+          key="restore" size="small" type="primary"
+          style={{ backgroundColor: c.success, borderColor: c.success }}
+          icon={<UndoOutlined />}
+          onClick={() => handleOpenReasonModal(record, 'restore')}
+        >Pulihkan</Button>
+      );
+    }
+
+    const commonItems: any[] = [
+      { key: 'history', label: 'Riwayat',     icon: <ClockCircleOutlined />, onClick: () => handleOpenHistoryModal(record) },
+      { key: 'upload',  label: 'Upload Foto', icon: <PictureOutlined />,     onClick: () => handleOpenUploadModal(record.id) },
+      { key: 'edit',    label: 'Edit Aset',   icon: <EditOutlined />,        onClick: () => handleOpenModal(record) },
     ];
-    if (isAdmin) {
-      moreItems.push({ type: 'divider' });
-      moreItems.push({
+
+    const adminItems: any[] = [];
+    if (isAdmin && (status === 'AVAILABLE' || status === 'DAMAGED' || status === 'LOST')) {
+      adminItems.push({
+        key: 'retire',
+        label: <span style={{ color: c.danger }}>Retire Aset</span>,
+        icon: <StopOutlined style={{ color: c.danger }} />,
+        onClick: () => handleOpenReasonModal(record, 'retire'),
+      });
+    }
+    if (isAdmin && status === 'AVAILABLE') {
+      adminItems.push({
         key: 'delete',
         label: (
           <Popconfirm
@@ -363,53 +660,12 @@ export default function AssetsPage() {
       });
     }
 
-    const primaryActions = [];
-    if (record.status === 'AVAILABLE') {
-      primaryActions.push(
-        <Button
-          key="assign" size="small" type="primary"
-          style={{ backgroundColor: c.brand, borderColor: c.brand }}
-          icon={<UserAddOutlined />}
-          onClick={() => handleOpenAssignModal(record)}
-        >Assign</Button>
-      );
-    }
-    if (record.status === 'ASSIGNED') {
-      primaryActions.push(
-        <Button
-          key="return" size="small"
-          style={{ backgroundColor: c.warning, borderColor: c.warning, color: '#fff' }}
-          icon={<RollbackOutlined />}
-          onClick={() => handleOpenReturnModal(record)}
-        >Return</Button>
-      );
-      primaryActions.push(
-        <Button
-          key="transfer" size="small"
-          style={{ backgroundColor: c.purple, borderColor: c.purple, color: '#fff' }}
-          icon={<SwapOutlined />}
-          onClick={() => handleOpenTransferModal(record)}
-        >Transfer</Button>
-      );
-    }
-    if (record.status === 'AVAILABLE' || record.status === 'ASSIGNED') {
-      moreItems.unshift({
-        key: 'maintenance',
-        label: 'Mulai Maintenance',
-        icon: <ToolOutlined style={{ color: c.warning }} />,
-        onClick: () => handleOpenStartMaintModal(record),
-      });
-    }
-    if (record.status === 'UNDER_MAINTENANCE') {
-      primaryActions.push(
-        <Button
-          key="complete-maint" size="small" type="primary"
-          style={{ backgroundColor: c.success, borderColor: c.success }}
-          icon={<CheckCircleOutlined />}
-          onClick={() => handleOpenCompleteMaintModal(record)}
-        >Selesai Servis</Button>
-      );
-    }
+    const moreItems: any[] = [
+      ...lifecycleItems,
+      ...(lifecycleItems.length > 0 ? [{ type: 'divider' as const }] : []),
+      ...commonItems,
+      ...(adminItems.length > 0 ? [{ type: 'divider' as const }, ...adminItems] : []),
+    ];
 
     return (
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap' }}>
@@ -428,8 +684,26 @@ export default function AssetsPage() {
       dataIndex: 'assetTag',
       key: 'assetTag',
       width: 130,
-      render: (v: string) => (
-        <span style={{ fontFamily: 'monospace', fontSize: 13, fontWeight: 600, color: c.textPrimary }}>{v}</span>
+      render: (v: string, record: any) => (
+        <Tooltip title="Lihat riwayat & timeline aset">
+          <button
+            type="button"
+            onClick={() => handleOpenHistoryModal(record)}
+            style={{
+              background: 'none',
+              border: 'none',
+              padding: 0,
+              cursor: 'pointer',
+              fontFamily: 'monospace',
+              fontSize: 13,
+              fontWeight: 600,
+              color: c.textPrimary,
+              textAlign: 'left',
+            }}
+          >
+            {v}
+          </button>
+        </Tooltip>
       ),
     },
     {
@@ -726,14 +1000,6 @@ export default function AssetsPage() {
                 {vendors?.map((v: any) => <Option key={v.id} value={v.id}>{v.name}</Option>)}
               </Select>
             </Form.Item>
-            <Form.Item name="status"       label="Status"                rules={[{ required: true, message: 'Wajib diisi' }]}>
-              <Select placeholder="Pilih Status">
-                <Option value="AVAILABLE">Tersedia</Option>
-                <Option value="ASSIGNED">Dipakai</Option>
-                <Option value="UNDER_MAINTENANCE">Maintenance</Option>
-                <Option value="RETIRED">Pensiun</Option>
-              </Select>
-            </Form.Item>
             <Form.Item name="purchaseDate"   label="Tanggal Beli"><DatePicker style={{ width: '100%' }} format="YYYY-MM-DD" /></Form.Item>
             <Form.Item name="warrantyExpiry" label="Expired Garansi">    <DatePicker style={{ width: '100%' }} format="YYYY-MM-DD" /></Form.Item>
             <Form.Item name="purchaseCost"   label="Harga Beli">
@@ -922,10 +1188,64 @@ export default function AssetsPage() {
                   ))}
                 </Timeline>
               ) : <Empty description="Belum ada riwayat maintenance." style={{ padding: '32px 0' }} />
+            },
+            {
+              key: '3', label: 'Timeline',
+              children: assetHistoryData?.histories?.length > 0 ? (
+                <Timeline style={{ marginTop: 16 }}>
+                  {assetHistoryData.histories.map((h: any) => {
+                    const actionCfg = HISTORY_ACTION_LABELS[h.actionType] ?? { label: h.actionType, color: 'blue' };
+                    const meta = h.metadata as Record<string, any> | null;
+                    return (
+                      <Timeline.Item key={h.id} color={actionCfg.color}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <Tag color={actionCfg.color} style={{ margin: 0 }}>{actionCfg.label}</Tag>
+                          {meta?.from && meta?.to && (
+                            <span style={{ fontSize: 12, fontFamily: 'monospace', color: c.textSecondary }}>
+                              {meta.from} → {meta.to}
+                            </span>
+                          )}
+                          {meta?.autoReturned && (
+                            <Tag color="orange" style={{ margin: 0 }}>Auto-Return</Tag>
+                          )}
+                        </div>
+                        <div style={{ fontWeight: 500, color: c.textPrimary, marginTop: 6, fontSize: 13 }}>
+                          {h.description}
+                        </div>
+                        {meta?.reason && (
+                          <div style={{ marginTop: 6, padding: '6px 10px', backgroundColor: c.bg, borderRadius: 4, fontSize: 12, color: c.textSecondary }}>
+                            <strong>Alasan:</strong> {String(meta.reason)}
+                          </div>
+                        )}
+                        <div style={{ fontSize: 12, color: c.textMuted, marginTop: 4 }}>
+                          {dayjs(h.createdAt).format('DD MMM YYYY, HH:mm')} · Oleh: {h.actorName || meta?.actor || h.changedBy}
+                        </div>
+                      </Timeline.Item>
+                    );
+                  })}
+                </Timeline>
+              ) : <Empty description="Belum ada timeline perubahan status." style={{ padding: '32px 0' }} />
             }
           ]} />
         )}
       </Modal>
+
+      {/* ReasonModal Reusable untuk Aksi Lifecycle */}
+      {reasonAction && (
+        <ReasonModal
+          open={Boolean(reasonAction)}
+          title={REASON_MODAL_META[reasonAction].title}
+          description={REASON_MODAL_META[reasonAction].description(activeAsset?.status)}
+          asset={activeAsset}
+          confirmText={REASON_MODAL_META[reasonAction].confirmText}
+          placeholder={REASON_MODAL_META[reasonAction].placeholder}
+          danger={REASON_MODAL_META[reasonAction].danger}
+          accentColor={REASON_MODAL_META[reasonAction].accentColor}
+          loading={isReasonLoading}
+          onCancel={() => setReasonAction(null)}
+          onConfirm={handleReasonConfirm}
+        />
+      )}
 
       {/* Mulai Maintenance */}
       <Modal title="Mulai Maintenance Aset" open={isStartMaintModalOpen} onCancel={() => setIsStartMaintModalOpen(false)} footer={null} destroyOnClose>

@@ -46,6 +46,27 @@ export const useCompleteMaintenanceRecord = () => {
   });
 };
 
+export const useCancelMaintenanceRecord = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
+      const res = await api.post(`/maintenance/${id}/cancel`, { reason });
+      return res.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['maintenance-records'] });
+      queryClient.invalidateQueries({ queryKey: ['maintenance-stats'] });
+      queryClient.invalidateQueries({ queryKey: ['assets'] });
+      queryClient.invalidateQueries({ queryKey: ['asset'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
+      message.success('Maintenance dibatalkan, aset kembali tersedia');
+    },
+    onError: (err: any) => {
+      message.error(err.response?.data?.error?.message || err.response?.data?.message || 'Gagal membatalkan maintenance');
+    },
+  });
+};
+
 export const useDeleteMaintenanceRecord = () => {
   const queryClient = useQueryClient();
   return useMutation({

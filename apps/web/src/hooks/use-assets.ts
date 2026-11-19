@@ -2,6 +2,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { message } from 'antd';
 
+const extractErrorMessage = (err: any, fallback: string): string =>
+  err?.response?.data?.error?.message || err?.response?.data?.message || fallback;
+
 export const useAssets = (params: { page?: number; limit?: number; search?: string; status?: string; categoryId?: string } = {}) => {
   return useQuery({
     queryKey: ['assets', params],
@@ -23,10 +26,11 @@ export const useCreateAsset = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['assets'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
       message.success('Aset berhasil ditambahkan');
     },
     onError: (err: any) => {
-      message.error(err.response?.data?.message || 'Gagal menambahkan aset');
+      message.error(extractErrorMessage(err, 'Gagal menambahkan aset'));
     }
   });
 };
@@ -44,7 +48,7 @@ export const useUpdateAsset = () => {
       message.success('Aset berhasil diperbarui');
     },
     onError: (err: any) => {
-      message.error(err.response?.data?.message || 'Gagal memperbarui aset');
+      message.error(extractErrorMessage(err, 'Gagal memperbarui aset'));
     }
   });
 };
@@ -59,28 +63,11 @@ export const useDeleteAsset = () => {
     onSuccess: (data, id) => {
       queryClient.invalidateQueries({ queryKey: ['assets'] });
       queryClient.invalidateQueries({ queryKey: ['asset', id] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
       message.success('Aset berhasil dihapus');
     },
     onError: (err: any) => {
-      message.error(err.response?.data?.message || 'Gagal menghapus aset');
-    }
-  });
-};
-
-export const useUpdateAssetStatus = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, status }: { id: string; status: string }) => {
-      const res = await api.patch(`/assets/${id}/status`, { status });
-      return res.data;
-    },
-    onSuccess: (data, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['assets'] });
-      queryClient.invalidateQueries({ queryKey: ['asset', variables.id] });
-      message.success('Status aset berhasil diperbarui');
-    },
-    onError: (err: any) => {
-      message.error(err.response?.data?.message || 'Gagal memperbarui status');
+      message.error(extractErrorMessage(err, 'Gagal menghapus aset'));
     }
   });
 };
@@ -102,7 +89,7 @@ export const useUploadAssetPhoto = () => {
       message.success('Foto berhasil diupload');
     },
     onError: (err: any) => {
-      message.error(err.response?.data?.message || 'Gagal mengupload foto');
+      message.error(extractErrorMessage(err, 'Gagal mengupload foto'));
     }
   });
 };
@@ -117,10 +104,11 @@ export const useAssignAsset = () => {
     onSuccess: (data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['assets'] });
       queryClient.invalidateQueries({ queryKey: ['asset', variables.id] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
       message.success('Aset berhasil di-assign');
     },
     onError: (err: any) => {
-      message.error(err.response?.data?.error?.message || 'Gagal meng-assign aset');
+      message.error(extractErrorMessage(err, 'Gagal meng-assign aset'));
     }
   });
 };
@@ -135,10 +123,11 @@ export const useReturnAsset = () => {
     onSuccess: (data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['assets'] });
       queryClient.invalidateQueries({ queryKey: ['asset', variables.id] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
       message.success('Aset berhasil dikembalikan');
     },
     onError: (err: any) => {
-      message.error(err.response?.data?.error?.message || 'Gagal mengembalikan aset');
+      message.error(extractErrorMessage(err, 'Gagal mengembalikan aset'));
     }
   });
 };
@@ -153,10 +142,11 @@ export const useTransferAsset = () => {
     onSuccess: (data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['assets'] });
       queryClient.invalidateQueries({ queryKey: ['asset', variables.id] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
       message.success('Aset berhasil ditransfer');
     },
     onError: (err: any) => {
-      message.error(err.response?.data?.error?.message || 'Gagal mentransfer aset');
+      message.error(extractErrorMessage(err, 'Gagal mentransfer aset'));
     }
   });
 };
@@ -183,10 +173,13 @@ export const useStartMaintenance = () => {
     onSuccess: (data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['assets'] });
       queryClient.invalidateQueries({ queryKey: ['asset', variables.id] });
+      queryClient.invalidateQueries({ queryKey: ['maintenance-records'] });
+      queryClient.invalidateQueries({ queryKey: ['maintenance-stats'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
       message.success('Aset masuk status maintenance');
     },
     onError: (err: any) => {
-      message.error(err.response?.data?.error?.message || 'Gagal memulai maintenance');
+      message.error(extractErrorMessage(err, 'Gagal memulai maintenance'));
     }
   });
 };
@@ -201,10 +194,48 @@ export const useCompleteMaintenance = () => {
     onSuccess: (data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['assets'] });
       queryClient.invalidateQueries({ queryKey: ['asset', variables.id] });
+      queryClient.invalidateQueries({ queryKey: ['maintenance-records'] });
+      queryClient.invalidateQueries({ queryKey: ['maintenance-stats'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
       message.success('Maintenance selesai, aset kembali available');
     },
     onError: (err: any) => {
-      message.error(err.response?.data?.error?.message || 'Gagal menyelesaikan maintenance');
+      message.error(extractErrorMessage(err, 'Gagal menyelesaikan maintenance'));
     }
   });
 };
+
+const useAssetReasonTransition = (
+  endpointSuffix: string,
+  successMessage: string,
+  errorFallback: string
+) => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
+      const res = await api.post(`/assets/${id}/${endpointSuffix}`, { reason });
+      return res.data;
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['assets'] });
+      queryClient.invalidateQueries({ queryKey: ['asset', variables.id] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
+      message.success(successMessage);
+    },
+    onError: (err: any) => {
+      message.error(extractErrorMessage(err, errorFallback));
+    },
+  });
+};
+
+export const useMarkAssetDamaged = () =>
+  useAssetReasonTransition('mark-damaged', 'Aset ditandai rusak (DAMAGED)', 'Gagal menandai aset rusak');
+
+export const useMarkAssetLost = () =>
+  useAssetReasonTransition('mark-lost', 'Aset ditandai hilang (LOST)', 'Gagal menandai aset hilang');
+
+export const useRestoreAsset = () =>
+  useAssetReasonTransition('restore', 'Aset berhasil dipulihkan (AVAILABLE)', 'Gagal memulihkan aset');
+
+export const useRetireAsset = () =>
+  useAssetReasonTransition('retire', 'Aset berhasil dipensiunkan (RETIRED)', 'Gagal memensiunkan aset');

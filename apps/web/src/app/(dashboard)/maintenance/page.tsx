@@ -9,12 +9,13 @@ import {
 import {
   SearchOutlined, CheckCircleOutlined, DeleteOutlined, 
   MoreOutlined, ToolOutlined, DollarOutlined, ClockCircleOutlined,
-  CarryOutOutlined, ReloadOutlined
+  CarryOutOutlined, ReloadOutlined, CloseCircleOutlined
 } from '@ant-design/icons';
 import {
   useMaintenanceRecords, useMaintenanceStats, 
-  useCompleteMaintenanceRecord, useDeleteMaintenanceRecord 
+  useCompleteMaintenanceRecord, useCancelMaintenanceRecord, useDeleteMaintenanceRecord 
 } from '@/hooks/use-maintenance';
+import ReasonModal from '@/components/ReasonModal';
 import { useAuthStore } from '@/stores/auth-store';
 import dayjs from 'dayjs';
 
@@ -105,6 +106,7 @@ export default function MaintenancePage() {
 
   // ── Modal state ──
   const [isCompleteModalOpen, setIsCompleteModalOpen] = useState(false);
+  const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
   const [activeRecord, setActiveRecord] = useState<any>(null);
   const [completeForm] = Form.useForm();
 
@@ -125,6 +127,7 @@ export default function MaintenancePage() {
 
   // ── Mutations ──
   const completeMutation = useCompleteMaintenanceRecord();
+  const cancelMutation = useCancelMaintenanceRecord();
   const deleteMutation = useDeleteMaintenanceRecord();
 
   useEffect(() => {
@@ -146,19 +149,38 @@ export default function MaintenancePage() {
   };
 
   const handleCompleteSubmit = async (values: any) => {
-    await completeMutation.mutateAsync({
-      id: activeRecord.id,
-      data: {
-        endDate: values.endDate.toISOString(),
-        cost: values.cost,
-        notes: values.notes,
-      }
-    });
-    setIsCompleteModalOpen(false);
+    try {
+      await completeMutation.mutateAsync({
+        id: activeRecord.id,
+        data: {
+          endDate: values.endDate.toISOString(),
+          cost: values.cost,
+          notes: values.notes,
+        }
+      });
+      setIsCompleteModalOpen(false);
+    } catch {
+      // Error toast ditangani oleh mutation hook onError
+    }
+  };
+
+  const handleOpenCancelModal = (record: any) => {
+    setActiveRecord(record);
+    setIsCancelModalOpen(true);
+  };
+
+  const handleCancelConfirm = async (reason: string) => {
+    if (!activeRecord) return;
+    await cancelMutation.mutateAsync({ id: activeRecord.id, reason });
+    setIsCancelModalOpen(false);
   };
 
   const handleDelete = async (id: string) => {
-    await deleteMutation.mutateAsync(id);
+    try {
+      await deleteMutation.mutateAsync(id);
+    } catch {
+      // Error toast ditangani oleh mutation hook onError
+    }
   };
 
   const handleResetFilters = () => {
@@ -223,8 +245,18 @@ export default function MaintenancePage() {
       width: 160,
       render: (_: any, record: any) => {
         const moreItems: any[] = [];
+
+        if (record.status === 'IN_PROGRESS') {
+          moreItems.push({
+            key: 'cancel',
+            label: <span style={{ color: c.danger }}>Batalkan Maintenance</span>,
+            icon: <CloseCircleOutlined style={{ color: c.danger }} />,
+            onClick: () => handleOpenCancelModal(record),
+          });
+        }
         
         if (isAdmin) {
+          if (moreItems.length > 0) moreItems.push({ type: 'divider' });
           moreItems.push({
             key: 'delete',
             label: (
@@ -273,6 +305,7 @@ export default function MaintenancePage() {
     { key: 'ALL', label: `Semua ${statsData ? `(${statsData.total})` : ''}` },
     { key: 'IN_PROGRESS', label: `Sedang Berjalan ${statsData ? `(${statsData.inProgress})` : ''}` },
     { key: 'COMPLETED', label: `Selesai ${statsData ? `(${statsData.completed})` : ''}` },
+    { key: 'CANCELLED', label: 'Dibatalkan' },
   ];
 
   return (
@@ -466,6 +499,20 @@ export default function MaintenancePage() {
           </div>
         </Form>
       </Modal>
+
+      <ReasonModal
+        open={isCancelModalOpen}
+        title="Batalkan Maintenance"
+        description="Record maintenance aktif akan dibatalkan (CANCELLED) dan aset kembali ke status Tersedia (AVAILABLE)."
+        asset={activeRecord?.asset}
+        confirmText="Batalkan Maintenance"
+        placeholder="Contoh: Salah input tiket atau perbaikan dibatalkan"
+        danger
+        accentColor={c.danger}
+        loading={cancelMutation.isPending}
+        onCancel={() => setIsCancelModalOpen(false)}
+        onConfirm={handleCancelConfirm}
+      />
 
     </div>
   );
