@@ -374,7 +374,12 @@ export default function AssetsPage() {
   const handleOpenTransferModal = (r: any) => { setActiveAsset(r); transferForm.resetFields(); setIsTransferModalOpen(true); };
   const handleTransferSubmit    = async (v: any) => {
     try {
-      await transferMutation.mutateAsync({ id: activeAsset.id, newEmployeeId: v.newEmployeeId, reason: v.reason });
+      await transferMutation.mutateAsync({
+        id: activeAsset.id,
+        toEmployeeId: v.toEmployeeId || undefined,
+        toLocationId: v.toLocationId || undefined,
+        reason: typeof v.reason === 'string' ? v.reason.trim() : v.reason,
+      });
       setIsTransferModalOpen(false);
     } catch {
       // Error toast ditangani oleh mutation hook onError
@@ -522,6 +527,12 @@ export default function AssetsPage() {
         >Assign</Button>
       );
       lifecycleItems.push(
+        {
+          key: 'transfer',
+          label: 'Transfer / Relokasi',
+          icon: <SwapOutlined style={{ color: c.purple }} />,
+          onClick: () => handleOpenTransferModal(record),
+        },
         {
           key: 'maintenance',
           label: 'Mulai Maintenance',
@@ -1090,27 +1101,121 @@ export default function AssetsPage() {
         </Form>
       </Modal>
 
-      {/* Transfer Aset */}
-      <Modal title="Transfer Aset" open={isTransferModalOpen} onCancel={() => setIsTransferModalOpen(false)} footer={null} destroyOnClose>
+      {/* Transfer Aset (Custody & Relokasi) */}
+      <Modal title="Transfer / Relokasi Aset" open={isTransferModalOpen} onCancel={() => setIsTransferModalOpen(false)} footer={null} destroyOnClose>
         <Form form={transferForm} layout="vertical" onFinish={handleTransferSubmit}>
           <AssetInfoBanner asset={activeAsset} accentColor={c.purple} />
-          {activeAsset?.assignedTo?.user?.fullName && (
-            <p style={{ marginTop: -8, marginBottom: 16, fontSize: 13, color: c.textMuted }}>
-              Saat ini dipinjam oleh: <strong style={{ color: c.textPrimary }}>{activeAsset.assignedTo.user.fullName}</strong>
-            </p>
-          )}
-          <Form.Item name="newEmployeeId" label="Karyawan Tujuan" rules={[{ required: true, message: 'Wajib pilih karyawan tujuan' }]}>
-            <Select loading={isLoadingEmployees} placeholder="Pilih Karyawan Tujuan" showSearch optionFilterProp="children">
-              {employees?.map((emp: any) => (
-                <Option key={emp.id} value={emp.id} disabled={activeAsset?.assignedTo?.id === emp.id}>
-                  {emp.user.fullName} {activeAsset?.assignedTo?.id === emp.id ? '(Peminjam saat ini)' : ''}
+          <div style={{
+            marginTop: -8,
+            marginBottom: 16,
+            padding: '10px 12px',
+            borderRadius: 6,
+            backgroundColor: c.bg,
+            border: `1px solid ${c.border}`,
+            fontSize: 13,
+            color: c.textSecondary,
+            display: 'grid',
+            gap: 4,
+          }}>
+            <div>
+              Pemegang Saat Ini:{' '}
+              <strong style={{ color: c.textPrimary }}>
+                {activeAsset?.status === 'ASSIGNED' && activeAsset?.assignedTo?.user?.fullName
+                  ? activeAsset.assignedTo.user.fullName
+                  : '— (Tidak ada / Tersedia)'}
+              </strong>
+            </div>
+            <div>
+              Lokasi Saat Ini:{' '}
+              <strong style={{ color: c.textPrimary }}>
+                {activeAsset?.location?.name ?? '—'}
+              </strong>
+            </div>
+          </div>
+
+          <Form.Item
+            name="toEmployeeId"
+            label="Karyawan Tujuan (Opsional)"
+            extra={activeAsset?.status !== 'ASSIGNED'
+              ? 'Pemindahan pemegang hanya tersedia saat status Dipakai (ASSIGNED). Untuk aset Tersedia, isi lokasi tujuan di bawah.'
+              : undefined}
+          >
+            <Select
+              loading={isLoadingEmployees}
+              placeholder={activeAsset?.status === 'ASSIGNED' ? 'Pilih karyawan tujuan (opsional)' : 'Hanya untuk aset berstatus Dipakai'}
+              allowClear
+              disabled={activeAsset?.status !== 'ASSIGNED'}
+              showSearch
+              optionFilterProp="children"
+            >
+              {employees?.map((emp: any) => {
+                const isSameHolder = activeAsset?.assignedTo?.id === emp.id;
+                const isInactive = emp.user?.isActive === false;
+                return (
+                  <Option key={emp.id} value={emp.id} disabled={isSameHolder || isInactive}>
+                    {emp.user?.fullName} {isSameHolder ? '(Pemegang saat ini)' : isInactive ? '(Nonaktif)' : ''}
+                  </Option>
+                );
+              })}
+            </Select>
+          </Form.Item>
+
+          <Form.Item
+            name="toLocationId"
+            label="Lokasi Tujuan (Opsional)"
+            dependencies={['toEmployeeId']}
+            rules={[
+              ({ getFieldValue }) => ({
+                validator(_, value) {
+                  const toEmp = getFieldValue('toEmployeeId');
+                  const hasEmpChange = Boolean(toEmp && toEmp !== activeAsset?.assignedTo?.id);
+                  const hasLocChange = Boolean(value && value !== activeAsset?.locationId);
+                  if (!hasEmpChange && !hasLocChange) {
+                    return Promise.reject(new Error('Pilih minimal satu perubahan (karyawan tujuan atau lokasi tujuan)'));
+                  }
+                  return Promise.resolve();
+                },
+              }),
+            ]}
+          >
+            <Select
+              loading={isLoadingLocs}
+              placeholder="Pilih lokasi tujuan (opsional)"
+              allowClear
+              showSearch
+              optionFilterProp="children"
+            >
+              {locations?.map((loc: any) => (
+                <Option key={loc.id} value={loc.id} disabled={activeAsset?.locationId === loc.id}>
+                  {loc.name} {activeAsset?.locationId === loc.id ? '(Lokasi saat ini)' : ''}
                 </Option>
               ))}
             </Select>
           </Form.Item>
-          <Form.Item name="reason" label="Alasan Transfer (Opsional)">
-            <Input.TextArea placeholder="Contoh: Pemindahan divisi" rows={3} />
+
+          <Form.Item
+            name="reason"
+            label="Alasan Transfer / Relokasi"
+            rules={[
+              {
+                validator: (_, value) => {
+                  const trimmed = typeof value === 'string' ? value.trim() : '';
+                  if (!trimmed) return Promise.reject(new Error('Alasan transfer wajib diisi'));
+                  if (trimmed.length < 5) return Promise.reject(new Error('Alasan transfer minimal 5 karakter'));
+                  if (trimmed.length > 500) return Promise.reject(new Error('Alasan transfer maksimal 500 karakter'));
+                  return Promise.resolve();
+                },
+              },
+            ]}
+          >
+            <Input.TextArea
+              rows={3}
+              maxLength={500}
+              showCount
+              placeholder="Contoh: Pemindahan divisi atau relokasi ke Gedung B (min. 5 karakter)"
+            />
           </Form.Item>
+
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <Button onClick={() => setIsTransferModalOpen(false)}>Batal</Button>
             <Button
@@ -1225,6 +1330,46 @@ export default function AssetsPage() {
                   })}
                 </Timeline>
               ) : <Empty description="Belum ada timeline perubahan status." style={{ padding: '32px 0' }} />
+            },
+            {
+              key: '4', label: 'Transfer',
+              children: assetHistoryData?.transfers?.length > 0 ? (
+                <Timeline style={{ marginTop: 16 }}>
+                  {assetHistoryData.transfers.map((t: any) => {
+                    const fromEmpName = t.fromEmployee?.user?.fullName;
+                    const toEmpName = t.toEmployee?.user?.fullName;
+                    const fromLocName = t.fromLocation?.name ?? '-';
+                    const toLocName = t.toLocation?.name ?? '-';
+                    const custodyChanged = t.fromEmployeeId !== t.toEmployeeId;
+                    const locChanged = t.fromLocationId !== t.toLocationId;
+                    return (
+                      <Timeline.Item key={t.id} color="purple">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
+                          {custodyChanged && <Tag color="purple" style={{ margin: 0 }}>Pemindahan Pemegang</Tag>}
+                          {locChanged && <Tag color="blue" style={{ margin: 0 }}>Relokasi</Tag>}
+                          {!custodyChanged && !locChanged && <Tag color="default" style={{ margin: 0 }}>Transfer</Tag>}
+                        </div>
+                        {(fromEmpName || toEmpName) && (
+                          <div style={{ fontSize: 13, color: c.textPrimary }}>
+                            Pemegang: <strong>{fromEmpName ?? '—'}</strong> → <strong>{toEmpName ?? '—'}</strong>
+                          </div>
+                        )}
+                        <div style={{ fontSize: 13, color: c.textPrimary, marginTop: 2 }}>
+                          Lokasi: <strong>{fromLocName}</strong> → <strong>{toLocName}</strong>
+                        </div>
+                        {t.reason && (
+                          <div style={{ marginTop: 6, padding: '6px 10px', backgroundColor: c.bg, borderRadius: 4, fontSize: 12, color: c.textSecondary }}>
+                            <strong>Alasan:</strong> {t.reason}
+                          </div>
+                        )}
+                        <div style={{ fontSize: 12, color: c.textMuted, marginTop: 4 }}>
+                          {dayjs(t.transferDate).format('DD MMM YYYY, HH:mm')} · Oleh: {t.transferredByName || t.transferredBy}
+                        </div>
+                      </Timeline.Item>
+                    );
+                  })}
+                </Timeline>
+              ) : <Empty description="Belum ada riwayat transfer atau relokasi." style={{ padding: '32px 0' }} />
             }
           ]} />
         )}

@@ -135,8 +135,22 @@ export const useReturnAsset = () => {
 export const useTransferAsset = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, newEmployeeId, reason }: { id: string; newEmployeeId: string; reason?: string }) => {
-      const res = await api.post(`/assets/${id}/transfer`, { newEmployeeId, reason });
+    mutationFn: async ({
+      id,
+      toEmployeeId,
+      toLocationId,
+      reason,
+    }: {
+      id: string;
+      toEmployeeId?: string;
+      toLocationId?: string;
+      reason: string;
+    }) => {
+      const res = await api.post(`/assets/${id}/transfer`, {
+        toEmployeeId: toEmployeeId || undefined,
+        toLocationId: toLocationId || undefined,
+        reason,
+      });
       return res.data;
     },
     onSuccess: (data, variables) => {
