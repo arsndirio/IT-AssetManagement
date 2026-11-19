@@ -47,11 +47,41 @@ export const assetQuerySchema = z.object({
 
 export type AssetQueryInput = z.infer<typeof assetQuerySchema>;
 
+const ASSET_CONDITION_ENUM = z.enum(['NEW', 'GOOD', 'FAIR', 'POOR', 'DAMAGED']);
+
+const specificationsSchema = z
+  .union([
+    z.record(
+      z.string().trim().min(1, 'Specification key must be non-empty').max(100),
+      z.union([z.string().max(500), z.number(), z.boolean()])
+    ),
+    z.null(),
+  ])
+  .optional()
+  .refine(
+    (val) => !val || Object.keys(val).length <= 10,
+    'Maximum 10 specification pairs allowed'
+  )
+  .refine(
+    (val) => !val || Object.keys(val).every((k) => k.trim().length > 0),
+    'Specification key must be non-empty'
+  )
+  .transform((val) => {
+    if (!val) return null;
+    const entries = Object.entries(val).map(([k, v]) => [k.trim(), v] as const);
+    return entries.length === 0 ? null : Object.fromEntries(entries);
+  });
+
+const notesSchema = z
+  .union([z.string().trim().max(2000, 'Notes maksimal 2000 karakter'), z.literal(''), z.null()])
+  .optional()
+  .transform((v) => (!v ? null : v));
+
 export const createAssetSchema = z.object({
   name: z.string().min(1, 'Name/Model is required').max(100),
   serialNumber: z.string().min(1, 'Serial number is required'),
   assetTag: z.string().min(1, 'Asset tag is required'),
-  condition: z.enum(['NEW', 'GOOD', 'FAIR', 'POOR', 'DAMAGED']).optional(),
+  condition: ASSET_CONDITION_ENUM,
   categoryId: z.string().uuid('Invalid category ID'),
   brandId: z.string().uuid('Invalid brand ID'),
   locationId: z.string().uuid('Invalid location ID'),
@@ -59,22 +89,24 @@ export const createAssetSchema = z.object({
   purchaseDate: z.string().datetime().optional().or(z.literal('')).transform(v => v === '' ? undefined : v),
   warrantyExpiry: z.string().datetime().optional().or(z.literal('')).transform(v => v === '' ? undefined : v),
   purchaseCost: z.number().positive().optional().or(z.string().transform(v => v ? Number(v) : undefined)),
-  notes: z.string().optional().or(z.literal('')).transform(v => v === '' ? undefined : v),
+  specifications: specificationsSchema,
+  notes: notesSchema,
 });
 
 export const updateAssetSchema = z.object({
   name: z.string().min(1, 'Name/Model is required').max(100).optional(),
   serialNumber: z.string().min(1, 'Serial number is required').optional(),
   assetTag: z.string().min(1, 'Asset tag is required').optional(),
-  condition: z.enum(['NEW', 'GOOD', 'FAIR', 'POOR', 'DAMAGED']).optional(),
+  condition: ASSET_CONDITION_ENUM.optional(),
   categoryId: z.string().uuid('Invalid category ID').optional(),
   brandId: z.string().uuid('Invalid brand ID').optional(),
   locationId: z.string().uuid('Invalid location ID').optional(),
-  vendorId: z.string().uuid('Invalid vendor ID').optional().or(z.literal('')).transform(v => v === '' ? undefined : v),
-  purchaseDate: z.string().datetime().optional().or(z.literal('')).transform(v => v === '' ? undefined : v),
-  warrantyExpiry: z.string().datetime().optional().or(z.literal('')).transform(v => v === '' ? undefined : v),
-  purchaseCost: z.number().positive().optional().or(z.string().transform(v => v ? Number(v) : undefined)),
-  notes: z.string().optional().or(z.literal('')).transform(v => v === '' ? undefined : v),
+  vendorId: z.string().uuid('Invalid vendor ID').nullable().optional().or(z.literal('')).transform(v => v === '' ? null : v),
+  purchaseDate: z.string().datetime().nullable().optional().or(z.literal('')).transform(v => v === '' ? null : v),
+  warrantyExpiry: z.string().datetime().nullable().optional().or(z.literal('')).transform(v => v === '' ? null : v),
+  purchaseCost: z.number().positive().nullable().optional().or(z.string().transform(v => v ? Number(v) : null)),
+  specifications: specificationsSchema,
+  notes: notesSchema,
 });
 
 export const lifecycleReasonSchema = z.object({

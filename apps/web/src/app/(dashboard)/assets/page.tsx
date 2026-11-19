@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import {
   Table, Button, Modal, Form, Input, InputNumber, Select, DatePicker,
   Space, Popconfirm, Tag, Upload, message, Timeline, Tabs, Dropdown,
-  Skeleton, Empty, Tooltip, Collapse, Pagination
+  Skeleton, Empty, Tooltip, Collapse, Pagination, Image, Descriptions
 } from 'antd';
 import {
   PlusOutlined, EditOutlined, DeleteOutlined, SearchOutlined,
@@ -13,7 +13,7 @@ import {
   FileExcelOutlined, FilePdfOutlined, DownOutlined, ExportOutlined,
   SwapOutlined, MoreOutlined, ReloadOutlined, CaretRightOutlined,
   WarningOutlined, QuestionCircleOutlined, StopOutlined,
-  CloseCircleOutlined, UndoOutlined
+  CloseCircleOutlined, UndoOutlined, MinusCircleOutlined
 } from '@ant-design/icons';
 import {
   useAssets, useCreateAsset, useUpdateAsset, useDeleteAsset,
@@ -84,6 +84,28 @@ function StatusBadge({ status }: { status: string }) {
       {cfg.label}
     </span>
   );
+}
+
+const API_ORIGIN = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3003/api').replace(/\/api\/?$/, '');
+
+const resolveAssetPhotoUrl = (photoUrl?: string | null): string | null => {
+  if (!photoUrl) return null;
+  if (/^https?:\/\//i.test(photoUrl)) return photoUrl;
+  return `${API_ORIGIN}${photoUrl.startsWith('/') ? '' : '/'}${photoUrl}`;
+};
+
+const CONDITION_CONFIG: Record<string, { label: string; color: string }> = {
+  NEW:     { label: 'Baru (NEW)',     color: 'cyan' },
+  GOOD:    { label: 'Baik (GOOD)',    color: 'green' },
+  FAIR:    { label: 'Cukup (FAIR)',   color: 'blue' },
+  POOR:    { label: 'Kurang (POOR)',  color: 'orange' },
+  DAMAGED: { label: 'Rusak (DAMAGED)', color: 'red' },
+};
+
+function ConditionBadge({ condition }: { condition?: string | null }) {
+  if (!condition) return <span>-</span>;
+  const cfg = CONDITION_CONFIG[condition] ?? { label: condition, color: 'default' };
+  return <Tag color={cfg.color} style={{ margin: 0 }}>{cfg.label}</Tag>;
 }
 
 // ─── Status Tabs ──────────────────────────────────────────────────────────────
@@ -289,10 +311,18 @@ export default function AssetsPage() {
   const handleOpenModal = (record?: any) => {
     if (record) {
       setEditingId(record.id);
+      const specPairs =
+        record.specifications && typeof record.specifications === 'object' && !Array.isArray(record.specifications)
+          ? Object.entries(record.specifications).map(([key, value]) => ({
+              key,
+              value: value !== undefined && value !== null ? String(value) : '',
+            }))
+          : [];
       form.setFieldsValue({
         name:           record.model,
         assetTag:       record.assetTag,
         serialNumber:   record.serialNumber,
+        condition:      record.condition || 'GOOD',
         categoryId:     record.categoryId,
         brandId:        record.brandId,
         locationId:     record.locationId,
@@ -300,10 +330,13 @@ export default function AssetsPage() {
         purchaseCost:   record.purchasePrice ? Number(record.purchasePrice) : undefined,
         purchaseDate:   record.purchaseDate  ? dayjs(record.purchaseDate)  : undefined,
         warrantyExpiry: record.warrantyExpiry ? dayjs(record.warrantyExpiry) : undefined,
+        notes:          record.notes ?? undefined,
+        specPairs,
       });
     } else {
       setEditingId(null);
       form.resetFields();
+      form.setFieldsValue({ condition: 'GOOD', specPairs: [] });
     }
     setIsModalOpen(true);
   };
@@ -315,10 +348,23 @@ export default function AssetsPage() {
   };
 
   const handleSubmit = async (values: any) => {
+    const { specPairs, ...rest } = values;
+    const specEntries = Array.isArray(specPairs)
+      ? specPairs
+          .filter((p: any) => p && typeof p.key === 'string' && p.key.trim().length > 0)
+          .map((p: any) => [p.key.trim(), typeof p.value === 'string' ? p.value.trim() : p.value])
+      : [];
+    const specifications = specEntries.length > 0 ? Object.fromEntries(specEntries) : null;
+    const trimmedNotes = typeof rest.notes === 'string' ? rest.notes.trim() : '';
+
     const payload = {
-      ...values,
-      purchaseDate:   values.purchaseDate?.toISOString(),
-      warrantyExpiry: values.warrantyExpiry?.toISOString(),
+      ...rest,
+      vendorId:       editingId ? (rest.vendorId ?? null) : rest.vendorId,
+      purchaseCost:   editingId ? (rest.purchaseCost ?? null) : rest.purchaseCost,
+      purchaseDate:   rest.purchaseDate ? rest.purchaseDate.toISOString() : (editingId ? null : undefined),
+      warrantyExpiry: rest.warrantyExpiry ? rest.warrantyExpiry.toISOString() : (editingId ? null : undefined),
+      specifications,
+      notes:          trimmedNotes ? trimmedNotes : null,
     };
     try {
       if (editingId) {
@@ -1011,6 +1057,15 @@ export default function AssetsPage() {
                 {vendors?.map((v: any) => <Option key={v.id} value={v.id}>{v.name}</Option>)}
               </Select>
             </Form.Item>
+            <Form.Item name="condition"    label="Kondisi" rules={[{ required: true, message: 'Kondisi wajib dipilih' }]}>
+              <Select placeholder="Pilih Kondisi">
+                <Option value="NEW">Baru (NEW)</Option>
+                <Option value="GOOD">Baik (GOOD)</Option>
+                <Option value="FAIR">Cukup (FAIR)</Option>
+                <Option value="POOR">Kurang (POOR)</Option>
+                <Option value="DAMAGED">Rusak (DAMAGED)</Option>
+              </Select>
+            </Form.Item>
             <Form.Item name="purchaseDate"   label="Tanggal Beli"><DatePicker style={{ width: '100%' }} format="YYYY-MM-DD" /></Form.Item>
             <Form.Item name="warrantyExpiry" label="Expired Garansi">    <DatePicker style={{ width: '100%' }} format="YYYY-MM-DD" /></Form.Item>
             <Form.Item name="purchaseCost"   label="Harga Beli">
@@ -1021,6 +1076,68 @@ export default function AssetsPage() {
               />
             </Form.Item>
           </div>
+
+          <Form.Item label="Spesifikasi Teknis (Opsional, maks. 10 pasang)" style={{ marginBottom: 12 }}>
+            <Form.List name="specPairs">
+              {(fields, { add, remove }) => (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {fields.map(({ key, name, ...restField }) => (
+                    <div key={key} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: 8, alignItems: 'start' }}>
+                      <Form.Item
+                        {...restField}
+                        name={[name, 'key']}
+                        style={{ marginBottom: 0 }}
+                        rules={[
+                          {
+                            validator: (_, val) => {
+                              if (typeof val === 'string' && val.trim().length > 0) return Promise.resolve();
+                              return Promise.reject(new Error('Key wajib diisi'));
+                            },
+                          },
+                        ]}
+                      >
+                        <Input placeholder="Key (mis. CPU, RAM)" maxLength={100} />
+                      </Form.Item>
+                      <Form.Item
+                        {...restField}
+                        name={[name, 'value']}
+                        style={{ marginBottom: 0 }}
+                        rules={[{ required: true, whitespace: true, message: 'Value wajib diisi' }]}
+                      >
+                        <Input placeholder="Value (mis. i7-1365U, 16GB)" maxLength={500} />
+                      </Form.Item>
+                      <Button
+                        type="text"
+                        danger
+                        icon={<MinusCircleOutlined />}
+                        onClick={() => remove(name)}
+                        aria-label="Hapus spesifikasi"
+                      />
+                    </div>
+                  ))}
+                  {fields.length < 10 && (
+                    <Button
+                      type="dashed"
+                      onClick={() => add({ key: '', value: '' })}
+                      icon={<PlusOutlined />}
+                      style={{ width: 'fit-content' }}
+                    >
+                      Tambah Spesifikasi
+                    </Button>
+                  )}
+                </div>
+              )}
+            </Form.List>
+          </Form.Item>
+
+          <Form.Item
+            name="notes"
+            label="Catatan (Opsional)"
+            rules={[{ max: 2000, message: 'Catatan maksimal 2000 karakter' }]}
+          >
+            <Input.TextArea rows={3} maxLength={2000} showCount placeholder="Catatan tambahan aset..." />
+          </Form.Item>
+
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
             <Button onClick={handleCloseModal}>Batal</Button>
             <Button
@@ -1226,16 +1343,109 @@ export default function AssetsPage() {
         </Form>
       </Modal>
 
-      {/* Riwayat Aset */}
+      {/* Riwayat & Detail Aset */}
       <Modal
-        title={`Riwayat Aset — ${activeAsset?.model ?? ''}`}
+        title={`Detail & Riwayat Aset — ${activeAsset?.model ?? ''}`}
         open={isHistoryModalOpen} onCancel={handleCloseHistoryModal}
-        footer={null} width={620} destroyOnClose
+        footer={null} width={720} destroyOnClose
       >
         {isLoadingHistory ? (
           <Skeleton active paragraph={{ rows: 6 }} style={{ padding: 8 }} />
         ) : (
-          <Tabs defaultActiveKey="1" items={[
+          <Tabs defaultActiveKey="detail" items={[
+            {
+              key: 'detail', label: 'Detail',
+              children: assetHistoryData ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 16, paddingTop: 8 }}>
+                  <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+                    {resolveAssetPhotoUrl(assetHistoryData.photoUrl) ? (
+                      <Image
+                        src={resolveAssetPhotoUrl(assetHistoryData.photoUrl)!}
+                        alt={assetHistoryData.model}
+                        width={200}
+                        height={150}
+                        style={{ objectFit: 'cover', borderRadius: 8, border: `1px solid ${c.border}` }}
+                      />
+                    ) : (
+                      <div style={{
+                        width: 200,
+                        height: 150,
+                        borderRadius: 8,
+                        border: `1px dashed ${c.border}`,
+                        backgroundColor: c.bg,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: c.textMuted,
+                        gap: 6,
+                      }}>
+                        <PictureOutlined style={{ fontSize: 28 }} />
+                        <span style={{ fontSize: 12 }}>Belum ada foto</span>
+                      </div>
+                    )}
+                    <div style={{ flex: 1, minWidth: 260 }}>
+                      <Descriptions bordered size="small" column={1}>
+                        <Descriptions.Item label="Asset Tag">
+                          <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{assetHistoryData.assetTag}</span>
+                        </Descriptions.Item>
+                        <Descriptions.Item label="Serial Number">
+                          <span style={{ fontFamily: 'monospace' }}>{assetHistoryData.serialNumber}</span>
+                        </Descriptions.Item>
+                        <Descriptions.Item label="Model / Nama">{assetHistoryData.model}</Descriptions.Item>
+                        <Descriptions.Item label="Status"><StatusBadge status={assetHistoryData.status} /></Descriptions.Item>
+                        <Descriptions.Item label="Kondisi"><ConditionBadge condition={assetHistoryData.condition} /></Descriptions.Item>
+                      </Descriptions>
+                    </div>
+                  </div>
+
+                  <Descriptions bordered size="small" column={2}>
+                    <Descriptions.Item label="Kategori">{assetHistoryData.category?.name ?? '-'}</Descriptions.Item>
+                    <Descriptions.Item label="Merk">{assetHistoryData.brand?.name ?? '-'}</Descriptions.Item>
+                    <Descriptions.Item label="Lokasi">{assetHistoryData.location?.name ?? '-'}</Descriptions.Item>
+                    <Descriptions.Item label="Pemegang">
+                      {assetHistoryData.status === 'ASSIGNED' && assetHistoryData.assignedTo?.user?.fullName
+                        ? assetHistoryData.assignedTo.user.fullName
+                        : '—'}
+                    </Descriptions.Item>
+                    <Descriptions.Item label="Vendor">{assetHistoryData.vendor?.name ?? '-'}</Descriptions.Item>
+                    <Descriptions.Item label="Tanggal Beli">
+                      {assetHistoryData.purchaseDate ? dayjs(assetHistoryData.purchaseDate).format('DD MMM YYYY') : '-'}
+                    </Descriptions.Item>
+                    <Descriptions.Item label="Harga Beli">
+                      {assetHistoryData.purchasePrice != null
+                        ? new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(Number(assetHistoryData.purchasePrice))
+                        : '-'}
+                    </Descriptions.Item>
+                    <Descriptions.Item label="Warranty Expiry">
+                      {assetHistoryData.warrantyExpiry ? dayjs(assetHistoryData.warrantyExpiry).format('DD MMM YYYY') : '-'}
+                    </Descriptions.Item>
+                    <Descriptions.Item label="Catatan" span={2}>
+                      {assetHistoryData.notes || '-'}
+                    </Descriptions.Item>
+                  </Descriptions>
+
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: c.textPrimary, marginBottom: 8 }}>
+                      Spesifikasi Teknis
+                    </div>
+                    {assetHistoryData.specifications &&
+                    typeof assetHistoryData.specifications === 'object' &&
+                    Object.keys(assetHistoryData.specifications).length > 0 ? (
+                      <Descriptions bordered size="small" column={2}>
+                        {Object.entries(assetHistoryData.specifications).map(([specKey, specVal]) => (
+                          <Descriptions.Item key={specKey} label={specKey}>
+                            {String(specVal ?? '-')}
+                          </Descriptions.Item>
+                        ))}
+                      </Descriptions>
+                    ) : (
+                      <div style={{ fontSize: 13, color: c.textMuted }}>Belum ada spesifikasi teknis.</div>
+                    )}
+                  </div>
+                </div>
+              ) : <Empty description="Detail aset tidak ditemukan." style={{ padding: '32px 0' }} />
+            },
             {
               key: '1', label: 'Riwayat Assignment',
               children: assetHistoryData?.assignments?.length > 0 ? (

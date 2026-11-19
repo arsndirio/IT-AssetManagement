@@ -1,4 +1,4 @@
-import { AssetStatus, AssetCondition } from '@prisma/client';
+import { AssetStatus, AssetCondition, Prisma } from '@prisma/client';
 import prisma from '../prisma/client';
 import * as maintenanceService from './maintenance.service';
 import { AppError } from '../utils/app-error';
@@ -180,7 +180,7 @@ export const create = async (data: any, createdBy: string) => {
       serialNumber: data.serialNumber,
       assetTag: data.assetTag,
       status: AssetStatus.AVAILABLE,
-      condition: (data.condition as AssetCondition) || 'NEW',
+      condition: data.condition as AssetCondition,
       categoryId: data.categoryId,
       brandId: data.brandId,
       locationId: data.locationId,
@@ -188,7 +188,11 @@ export const create = async (data: any, createdBy: string) => {
       purchaseDate: data.purchaseDate ? new Date(data.purchaseDate) : null,
       warrantyExpiry: data.warrantyExpiry ? new Date(data.warrantyExpiry) : null,
       purchasePrice: data.purchaseCost,
-      notes: data.notes,
+      specifications:
+        data.specifications && Object.keys(data.specifications).length > 0
+          ? data.specifications
+          : Prisma.DbNull,
+      notes: data.notes ?? null,
       createdBy: createdBy
     }
   });
@@ -223,8 +227,18 @@ export const update = async (id: string, data: any) => {
       updateData.purchasePrice = data.purchaseCost;
       delete updateData.purchaseCost;
     }
-    if (data.purchaseDate) updateData.purchaseDate = new Date(data.purchaseDate);
-    if (data.warrantyExpiry) updateData.warrantyExpiry = new Date(data.warrantyExpiry);
+    if (data.purchaseDate !== undefined) {
+      updateData.purchaseDate = data.purchaseDate ? new Date(data.purchaseDate) : null;
+    }
+    if (data.warrantyExpiry !== undefined) {
+      updateData.warrantyExpiry = data.warrantyExpiry ? new Date(data.warrantyExpiry) : null;
+    }
+    if (data.specifications !== undefined) {
+      updateData.specifications =
+        data.specifications && Object.keys(data.specifications).length > 0
+          ? data.specifications
+          : Prisma.DbNull;
+    }
 
     const updated = await tx.asset.updateMany({
       where: { id, deletedAt: null },
