@@ -88,12 +88,14 @@ model Department {
 }
 
 model Location {
-  id          String     @id @default(uuid())
-  name        String     @unique
-  address     String?
-  assets      Asset[]
-  createdAt   DateTime   @default(now()) @map("created_at")
-  updatedAt   DateTime   @updatedAt @map("updated_at")
+  id            String          @id @default(uuid())
+  name          String          @unique
+  address       String?
+  assets        Asset[]
+  transfersFrom AssetTransfer[] @relation("TransferFromLocation")
+  transfersTo   AssetTransfer[] @relation("TransferToLocation")
+  createdAt     DateTime        @default(now()) @map("created_at")
+  updatedAt     DateTime        @updatedAt @map("updated_at")
   @@map("locations")
 }
 
@@ -131,18 +133,20 @@ model Vendor {
 // 4. EMPLOYEE
 // ============================================
 model Employee {
-  id           String     @id @default(uuid())
-  userId       String     @unique @map("user_id")
-  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  employeeCode String     @unique @map("employee_code")
-  departmentId String     @map("department_id")
-  department   Department @relation(fields: [departmentId], references: [id])
-  position     String?
-  phone        String?
-  assignedAssets Asset[]    @relation("AssetAssignedTo")
-  assignments  AssetAssignment[]
-  createdAt    DateTime   @default(now()) @map("created_at")
-  updatedAt    DateTime   @updatedAt @map("updated_at")
+  id             String            @id @default(uuid())
+  userId         String            @unique @map("user_id")
+  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  employeeCode   String            @unique @map("employee_code")
+  departmentId   String            @map("department_id")
+  department     Department        @relation(fields: [departmentId], references: [id])
+  position       String?
+  phone          String?
+  assignedAssets Asset[]           @relation("AssetAssignedTo")
+  assignments    AssetAssignment[]
+  transfersFrom  AssetTransfer[]   @relation("TransferFromEmployee")
+  transfersTo    AssetTransfer[]   @relation("TransferToEmployee")
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
   @@map("employees")
 }
 
@@ -216,9 +220,13 @@ model AssetTransfer {
   assetId        String    @map("asset_id")
   asset          Asset     @relation(fields: [assetId], references: [id])
   fromEmployeeId String?   @map("from_employee_id")
+  fromEmployee   Employee? @relation("TransferFromEmployee", fields: [fromEmployeeId], references: [id], onDelete: Restrict)
   toEmployeeId   String?   @map("to_employee_id")
+  toEmployee     Employee? @relation("TransferToEmployee", fields: [toEmployeeId], references: [id], onDelete: Restrict)
   fromLocationId String    @map("from_location_id")
+  fromLocation   Location  @relation("TransferFromLocation", fields: [fromLocationId], references: [id], onDelete: Restrict)
   toLocationId   String    @map("to_location_id")
+  toLocation     Location  @relation("TransferToLocation", fields: [toLocationId], references: [id], onDelete: Restrict)
   transferDate   DateTime  @map("transfer_date")
   reason         String?
   transferredBy  String    @map("transferred_by")

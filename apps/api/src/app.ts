@@ -62,6 +62,9 @@ app.use((err: any, req: express.Request, res: express.Response, _next: express.N
     if (err.code === 'P2002') {
       return sendError(res, 'CONFLICT', 'Data already exists', 409);
     }
+    if (err.code === 'P2003') {
+      return sendError(res, 'CONFLICT', 'Data masih direferensikan oleh record lain dan tidak dapat dihapus', 409);
+    }
     if (err.code === 'P2025') {
       return sendError(res, 'NOT_FOUND', 'Data not found', 404);
     }
