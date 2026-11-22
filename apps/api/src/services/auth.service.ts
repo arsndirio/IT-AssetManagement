@@ -1,9 +1,14 @@
 import prisma from '../prisma/client';
 import { comparePassword } from '../utils/password';
-import { generateAccessToken, generateRefreshToken } from '../utils/jwt';
+import { generateAccessToken } from '../utils/jwt';
 import { AppError } from '../utils/app-error';
+import { createSession, SessionClientMeta } from './refresh-session.service';
 
-export const login = async (email: string, password: string) => {
+export const login = async (
+  email: string,
+  password: string,
+  meta: SessionClientMeta = {}
+) => {
   // 1. Cari user berdasarkan email, sertakan data role
   const user = await prisma.user.findUnique({
     where: { email },
@@ -30,7 +35,7 @@ export const login = async (email: string, password: string) => {
     data: { lastLoginAt: new Date() },
   });
 
-  // 4. Generate Tokens
+  // 4. Generate Access Token + Refresh Session (disimpan hashed di DB)
   const tokenPayload = {
     userId: user.id,
     email: user.email,
@@ -39,7 +44,11 @@ export const login = async (email: string, password: string) => {
   };
 
   const accessToken = generateAccessToken(tokenPayload);
-  const refreshToken = generateRefreshToken(tokenPayload);
+  const { rawToken: refreshToken } = await createSession({
+    userId: user.id,
+    userAgent: meta.userAgent,
+    ipAddress: meta.ipAddress,
+  });
 
   // 5. Return data (tanpa password)
   return {

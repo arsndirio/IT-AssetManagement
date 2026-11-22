@@ -65,13 +65,32 @@ model User {
   fullName      String     @map("full_name")
   roleId        String     @map("role_id")
   role          Role       @relation(fields: [roleId], references: [id])
-  isActive      Boolean    @default(true) @map("is_active")
-  lastLoginAt   DateTime?  @map("last_login_at")
-  employee      Employee?
-  auditLogs     AuditLog[]
-  createdAt     DateTime   @default(now()) @map("created_at")
-  updatedAt     DateTime   @updatedAt @map("updated_at")
+  isActive        Boolean          @default(true) @map("is_active")
+  lastLoginAt     DateTime?        @map("last_login_at")
+  employee        Employee?
+  auditLogs       AuditLog[]
+  refreshSessions RefreshSession[]
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
   @@map("users")
+}
+
+model RefreshSession {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique @map("token_hash")
+  familyId  String    @map("family_id")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  userAgent String?   @map("user_agent")
+  ipAddress String?   @map("ip_address")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
+  @@map("refresh_sessions")
 }
 
 // ============================================

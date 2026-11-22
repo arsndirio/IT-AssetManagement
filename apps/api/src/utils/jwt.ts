@@ -15,19 +15,8 @@ export const generateAccessToken = (payload: TokenPayload): string => {
   return jwt.sign(payload, env.JWT_SECRET, options);
 };
 
-export const generateRefreshToken = (payload: TokenPayload): string => {
-  const options: SignOptions = {
-    expiresIn: env.JWT_REFRESH_EXPIRY as SignOptions['expiresIn'],
-  };
-  return jwt.sign(payload, env.JWT_REFRESH_SECRET, options);
-};
-
 export const verifyAccessToken = (token: string): TokenPayload => {
   return jwt.verify(token, env.JWT_SECRET) as TokenPayload;
-};
-
-export const verifyRefreshToken = (token: string): TokenPayload => {
-  return jwt.verify(token, env.JWT_REFRESH_SECRET) as TokenPayload;
 };
 
 export const decodeToken = (token: string): TokenPayload | null => {
