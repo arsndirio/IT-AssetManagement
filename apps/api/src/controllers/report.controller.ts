@@ -13,6 +13,9 @@ export const exportAssetsReport = asyncHandler(async (req: Request, res: Respons
   res.setHeader('Content-Type', result.mimeType);
   res.setHeader('Content-Disposition', `attachment; filename="${result.fileName}"`);
   res.setHeader('X-Row-Count', String(result.rowCount));
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Content-Length', String(result.buffer.length));
 
-  return res.status(200).send(result.buffer);
+  // Gunakan res.end agar Express tidak menghasilkan ETag / HTTP 304 untuk file ekspor
+  return res.status(200).end(result.buffer);
 });
