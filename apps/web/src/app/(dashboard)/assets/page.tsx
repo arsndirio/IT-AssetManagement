@@ -14,14 +14,17 @@ import {
   ExportOutlined,
   SwapOutlined, MoreOutlined, ReloadOutlined, CaretRightOutlined,
   WarningOutlined, QuestionCircleOutlined, StopOutlined,
-  CloseCircleOutlined, UndoOutlined, MinusCircleOutlined
+  CloseCircleOutlined, UndoOutlined, MinusCircleOutlined,
+  QrcodeOutlined, PrinterOutlined, DownloadOutlined, EyeOutlined
 } from '@ant-design/icons';
 import {
   useAssets, useCreateAsset, useUpdateAsset, useDeleteAsset,
   useUploadAssetPhoto, useAssignAsset, useReturnAsset, useAssetById,
   useStartMaintenance, useCompleteMaintenance, useTransferAsset,
-  useMarkAssetDamaged, useMarkAssetLost, useRestoreAsset, useRetireAsset
+  useMarkAssetDamaged, useMarkAssetLost, useRestoreAsset, useRetireAsset,
+  downloadAssetQrPng
 } from '@/hooks/use-assets';
+import AssetQrImage from '@/components/AssetQrImage';
 import { useCancelMaintenanceRecord } from '@/hooks/use-maintenance';
 import ReasonModal from '@/components/ReasonModal';
 import { useCategories, useBrands, useLocations, useVendors } from '@/hooks/use-master-data';
@@ -235,6 +238,8 @@ export default function AssetsPage() {
   const [isCompleteMaintModalOpen, setIsCompleteMaintModalOpen] = useState(false);
   const [isTransferModalOpen, setIsTransferModalOpen]     = useState(false);
   const [reasonAction, setReasonAction]                   = useState<ReasonActionType | null>(null);
+  const [qrModalAsset, setQrModalAsset]                   = useState<any>(null);
+  const [downloadingQr, setDownloadingQr]                 = useState(false);
 
   // ── Entity state ──
   const [editingId, setEditingId]           = useState<string | null>(null);
@@ -358,9 +363,12 @@ export default function AssetsPage() {
       : [];
     const specifications = specEntries.length > 0 ? Object.fromEntries(specEntries) : null;
     const trimmedNotes = typeof rest.notes === 'string' ? rest.notes.trim() : '';
+    const trimmedAssetTag = typeof rest.assetTag === 'string' ? rest.assetTag.trim() : '';
+    const { assetTag: _ignoredAssetTag, ...restWithoutTag } = rest;
 
     const payload = {
-      ...rest,
+      ...restWithoutTag,
+      ...(editingId ? {} : trimmedAssetTag ? { assetTag: trimmedAssetTag } : {}),
       vendorId:       editingId ? (rest.vendorId ?? null) : rest.vendorId,
       purchaseCost:   editingId ? (rest.purchaseCost ?? null) : rest.purchaseCost,
       purchaseDate:   rest.purchaseDate ? rest.purchaseDate.toISOString() : (editingId ? null : undefined),
@@ -665,9 +673,11 @@ export default function AssetsPage() {
     }
 
     const commonItems: any[] = [
-      { key: 'history', label: 'Riwayat',     icon: <ClockCircleOutlined />, onClick: () => handleOpenHistoryModal(record) },
-      { key: 'upload',  label: 'Upload Foto', icon: <PictureOutlined />,     onClick: () => handleOpenUploadModal(record.id) },
-      { key: 'edit',    label: 'Edit Aset',   icon: <EditOutlined />,        onClick: () => handleOpenModal(record) },
+      { key: 'detail',  label: 'Lihat Detail', icon: <EyeOutlined />,         onClick: () => router.push(`/assets/${record.id}`) },
+      { key: 'qr',      label: 'QR Code',      icon: <QrcodeOutlined />,      onClick: () => setQrModalAsset(record) },
+      { key: 'history', label: 'Riwayat',      icon: <ClockCircleOutlined />, onClick: () => handleOpenHistoryModal(record) },
+      { key: 'upload',  label: 'Upload Foto',  icon: <PictureOutlined />,     onClick: () => handleOpenUploadModal(record.id) },
+      { key: 'edit',    label: 'Edit Aset',    icon: <EditOutlined />,        onClick: () => handleOpenModal(record) },
     ];
 
     const adminItems: any[] = [];
@@ -1129,7 +1139,16 @@ export default function AssetsPage() {
         <Form form={form} layout="vertical" onFinish={handleSubmit} style={{ marginTop: 8 }}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 24px' }}>
             <Form.Item name="name"         label="Nama Aset (Model)"     rules={[{ required: true, message: 'Wajib diisi' }]}><Input /></Form.Item>
-            <Form.Item name="assetTag"     label="Asset Tag"             rules={[{ required: true, message: 'Wajib diisi' }]}><Input /></Form.Item>
+            <Form.Item
+              name="assetTag"
+              label={editingId ? 'Asset Tag' : 'Asset Tag (Opsional)'}
+              extra={editingId ? 'Asset Tag bersifat permanen' : 'Kosongkan untuk auto-generate (AST-YYYY-NNN)'}
+            >
+              <Input
+                disabled={Boolean(editingId)}
+                placeholder={editingId ? undefined : 'Kosongkan untuk auto-generate'}
+              />
+            </Form.Item>
             <Form.Item name="serialNumber" label="Serial Number"         rules={[{ required: true, message: 'Wajib diisi' }]}><Input /></Form.Item>
             <Form.Item name="categoryId"   label="Kategori"              rules={[{ required: true, message: 'Wajib diisi' }]}>
               <Select loading={isLoadingCats} placeholder="Pilih Kategori">
@@ -1754,6 +1773,75 @@ export default function AssetsPage() {
             >Konfirmasi Selesai</Button>
           </div>
         </Form>
+      </Modal>
+
+      {/* Modal QR Code Aset */}
+      <Modal
+        title={`QR Code — ${qrModalAsset?.assetTag ?? ''}`}
+        open={Boolean(qrModalAsset)}
+        onCancel={() => setQrModalAsset(null)}
+        footer={null}
+        width={420}
+        destroyOnClose
+      >
+        {qrModalAsset && (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16, paddingTop: 8 }}>
+            <div style={{ textAlign: 'center' }}>
+              <div style={{ fontSize: 15, fontWeight: 700, color: c.textPrimary }}>{qrModalAsset.model}</div>
+              <div style={{ fontSize: 12, fontFamily: 'monospace', color: c.textMuted, marginTop: 2 }}>
+                {qrModalAsset.assetTag} · SN: {qrModalAsset.serialNumber}
+              </div>
+            </div>
+
+            <AssetQrImage
+              assetId={qrModalAsset.id}
+              assetTag={qrModalAsset.assetTag}
+              size={220}
+              enabled={Boolean(qrModalAsset)}
+            />
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8, width: '100%' }}>
+              <Button
+                icon={<DownloadOutlined />}
+                loading={downloadingQr}
+                onClick={async () => {
+                  setDownloadingQr(true);
+                  try {
+                    await downloadAssetQrPng(qrModalAsset.id, qrModalAsset.assetTag);
+                  } catch (err: any) {
+                    message.error(err?.response?.data?.error?.message || 'Gagal mengunduh QR Code');
+                  } finally {
+                    setDownloadingQr(false);
+                  }
+                }}
+              >
+                Download PNG
+              </Button>
+              <Button
+                icon={<PrinterOutlined />}
+                type="primary"
+                style={{ backgroundColor: c.brand, borderColor: c.brand }}
+                onClick={() => {
+                  const targetId = qrModalAsset.id;
+                  setQrModalAsset(null);
+                  router.push(`/assets/${targetId}/label`);
+                }}
+              >
+                Cetak Label
+              </Button>
+              <Button
+                icon={<EyeOutlined />}
+                onClick={() => {
+                  const targetId = qrModalAsset.id;
+                  setQrModalAsset(null);
+                  router.push(`/assets/${targetId}`);
+                }}
+              >
+                Buka Detail
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
 
     </div>

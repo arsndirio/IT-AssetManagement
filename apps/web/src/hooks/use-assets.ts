@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { message } from 'antd';
@@ -263,3 +264,62 @@ export const useRestoreAsset = () =>
 
 export const useRetireAsset = () =>
   useAssetReasonTransition('retire', 'Aset berhasil dipensiunkan (RETIRED)', 'Gagal memensiunkan aset');
+
+export const downloadAssetQrPng = async (assetId: string, assetTag?: string | null) => {
+  const res = await api.get(`/assets/${assetId}/qr.png`, { responseType: 'blob' });
+  const blobUrl = URL.createObjectURL(res.data);
+  const link = document.createElement('a');
+  const safeName = (assetTag || assetId).replace(/[^a-zA-Z0-9_-]/g, '-');
+  link.href = blobUrl;
+  link.download = `${safeName}-qr.png`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+};
+
+export const useAssetQrUrl = (assetId?: string | null, enabled = true) => {
+  const [qrUrl, setQrUrl] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!assetId || !enabled) {
+      setQrUrl(null);
+      setIsLoading(false);
+      setError(null);
+      return;
+    }
+
+    let cancelled = false;
+    let createdUrl: string | null = null;
+
+    setIsLoading(true);
+    setError(null);
+
+    api
+      .get(`/assets/${assetId}/qr.png`, { responseType: 'blob' })
+      .then((res) => {
+        if (cancelled) return;
+        createdUrl = URL.createObjectURL(res.data);
+        setQrUrl(createdUrl);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setQrUrl(null);
+        setError(extractErrorMessage(err, 'Gagal memuat QR Code aset'));
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+      if (createdUrl) {
+        URL.revokeObjectURL(createdUrl);
+      }
+    };
+  }, [assetId, enabled]);
+
+  return { qrUrl, isLoading, error };
+};

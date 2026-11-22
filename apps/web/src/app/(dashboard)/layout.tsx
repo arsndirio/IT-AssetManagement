@@ -341,6 +341,10 @@ export default function DashboardLayout({
       ? 'Dashboard'
       : pathname === '/audit-logs'
       ? 'Audit Logs'
+      : pathname.startsWith('/assets/') && pathname.endsWith('/label')
+      ? 'Cetak Label Aset'
+      : pathname.startsWith('/assets/')
+      ? 'Detail Aset'
       : pathname.slice(1).charAt(0).toUpperCase() + pathname.slice(2);
 
   const roleLabel = user?.role?.name === 'ADMIN' 
@@ -425,11 +429,11 @@ export default function DashboardLayout({
   );
 
   return (
-    <div style={styles.shell}>
+    <div style={styles.shell} className="dashboard-shell">
 
       {/* Desktop Sidebar — visible on ≥1024px */}
       {isDesktop && (
-        <aside style={styles.sidebar}>
+        <aside style={styles.sidebar} className="dashboard-no-print">
           <SidebarContent />
         </aside>
       )}
@@ -455,10 +459,13 @@ export default function DashboardLayout({
       )}
 
       {/* Main Area */}
-      <div style={isDesktop ? styles.mainArea : styles.mainAreaMobile}>
+      <div
+        style={isDesktop ? styles.mainArea : styles.mainAreaMobile}
+        className="dashboard-main-area"
+      >
 
         {/* Header */}
-        <header style={styles.header}>
+        <header style={styles.header} className="dashboard-no-print">
           <div style={styles.headerLeft}>
             {!isDesktop && (
               <Button
@@ -487,7 +494,7 @@ export default function DashboardLayout({
         </header>
 
         {/* Page Content */}
-        <main style={styles.content}>
+        <main style={styles.content} className="dashboard-main-content">
           <ErrorBoundary>
             {children}
           </ErrorBoundary>

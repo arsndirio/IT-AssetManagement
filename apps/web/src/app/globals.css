@@ -25,3 +25,43 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  .dashboard-no-print,
+  .no-print {
+    display: none !important;
+  }
+
+  .dashboard-shell {
+    display: block !important;
+    min-height: auto !important;
+    background: #ffffff !important;
+  }
+
+  .dashboard-main-area {
+    margin-left: 0 !important;
+    width: 100% !important;
+    min-height: auto !important;
+  }
+
+  .dashboard-main-content {
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .asset-label-card {
+    box-shadow: none !important;
+    border-color: #111827 !important;
+    margin: 0 auto !important;
+    break-inside: avoid;
+  }
+}
