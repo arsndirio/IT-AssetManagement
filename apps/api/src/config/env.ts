@@ -14,6 +14,10 @@ const envSchema = z.object({
   MAX_FILE_SIZE: z.string().default('5242880'),
   FRONTEND_URL: z.string().default('http://localhost:3000'),
   APP_PUBLIC_URL: z.string().url().default('http://localhost:3000'),
+  RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).default(60000),
+  RATE_LIMIT_LOGIN_MAX: z.coerce.number().int().min(1).default(10),
+  RATE_LIMIT_REFRESH_MAX: z.coerce.number().int().min(1).default(30),
+  RATE_LIMIT_LOGOUT_MAX: z.coerce.number().int().min(1).default(60),
 });
 
 const parsed = envSchema.safeParse(process.env);
