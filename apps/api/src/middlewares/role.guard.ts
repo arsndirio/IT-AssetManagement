@@ -5,7 +5,7 @@ export const requireRole = (allowedRoles: string[]) => {
     if (!req.user) {
       return res.status(401).json({
         success: false,
-        error: { code: 'UNAUTHORIZED', message: 'User not authenticated' }
+        error: { code: 'UNAUTHORIZED', message: 'Pengguna belum terautentikasi' }
       });
     }
 

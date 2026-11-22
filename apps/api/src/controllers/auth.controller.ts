@@ -42,7 +42,7 @@ export const loginController = asyncHandler(async (req: Request, res: Response) 
 export const refreshController = asyncHandler(async (req: Request, res: Response) => {
   const rawToken = req.cookies?.[REFRESH_COOKIE_NAME];
   if (!rawToken || typeof rawToken !== 'string') {
-    throw new AppError(401, 'AUTH_ERROR', 'Refresh token missing');
+    throw new AppError(401, 'AUTH_ERROR', 'Refresh token tidak ditemukan');
   }
 
   const result = await refreshAuth(rawToken, getClientMeta(req));
@@ -73,7 +73,7 @@ export const logoutController = asyncHandler(async (req: Request, res: Response)
 export const getMeController = asyncHandler(async (req: Request, res: Response) => {
   const userId = req.user?.userId;
   if (!userId) {
-    throw new AppError(401, 'UNAUTHORIZED', 'User ID not found in token');
+    throw new AppError(401, 'UNAUTHORIZED', 'ID pengguna tidak ditemukan pada token');
   }
 
   const user = await getProfile(userId);

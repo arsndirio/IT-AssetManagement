@@ -26,7 +26,7 @@ const makeMasterCrud = <T extends { id: string }>(
     prisma.$transaction(async (tx) => {
       const delegate = getDelegate(tx);
       const before = await delegate.findUnique({ where: { id } });
-      if (!before) throw new AppError(404, 'NOT_FOUND', 'Data not found');
+      if (!before) throw new AppError(404, 'NOT_FOUND', 'Data tidak ditemukan');
 
       const after = (await delegate.update({ where: { id }, data })) as T;
       const { oldValues, newValues } = diffChanges(before, after);
@@ -47,7 +47,7 @@ const makeMasterCrud = <T extends { id: string }>(
     prisma.$transaction(async (tx) => {
       const delegate = getDelegate(tx);
       const before = await delegate.findUnique({ where: { id } });
-      if (!before) throw new AppError(404, 'NOT_FOUND', 'Data not found');
+      if (!before) throw new AppError(404, 'NOT_FOUND', 'Data tidak ditemukan');
 
       const deleted = await delegate.delete({ where: { id } });
       await recordAudit(tx, {

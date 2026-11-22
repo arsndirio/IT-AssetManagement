@@ -54,13 +54,13 @@ export const getAllEmployees = async () => {
 export const createEmployee = async (data: any, auditCtx?: AuditContext) => {
   // Check unique constraints
   const existingUser = await prisma.user.findUnique({ where: { email: data.email } });
-  if (existingUser) throw new AppError(409, 'CONFLICT', 'Email already exists');
+  if (existingUser) throw new AppError(409, 'CONFLICT', 'Email sudah terdaftar');
 
   const existingEmp = await prisma.employee.findUnique({ where: { employeeCode: data.employeeCode } });
-  if (existingEmp) throw new AppError(409, 'CONFLICT', 'Employee Code / NIK already exists');
+  if (existingEmp) throw new AppError(409, 'CONFLICT', 'Kode karyawan / NIK sudah terdaftar');
 
   const employeeRole = await prisma.role.findUnique({ where: { name: 'EMPLOYEE' } });
-  if (!employeeRole) throw new AppError(500, 'INTERNAL_ERROR', 'EMPLOYEE role not found in database');
+  if (!employeeRole) throw new AppError(500, 'INTERNAL_ERROR', 'Role EMPLOYEE tidak ditemukan di database');
 
   const generatedPassword = generateSecurePassword(14);
   const hashedPassword = await bcrypt.hash(generatedPassword, 10);
@@ -127,17 +127,17 @@ export const updateEmployee = async (id: string, data: any, auditCtx?: AuditCont
     include: { user: { select: safeEmployeeUserSelect } }
   });
   
-  if (!employee) throw new AppError(404, 'NOT_FOUND', 'Employee not found');
+  if (!employee) throw new AppError(404, 'NOT_FOUND', 'Karyawan tidak ditemukan');
 
   // Check unique constraints for update
   if (data.email && data.email !== employee.user.email) {
     const existingUser = await prisma.user.findUnique({ where: { email: data.email } });
-    if (existingUser) throw new AppError(409, 'CONFLICT', 'Email already exists');
+    if (existingUser) throw new AppError(409, 'CONFLICT', 'Email sudah terdaftar');
   }
 
   if (data.employeeCode && data.employeeCode !== employee.employeeCode) {
     const existingEmp = await prisma.employee.findUnique({ where: { employeeCode: data.employeeCode } });
-    if (existingEmp) throw new AppError(409, 'CONFLICT', 'Employee Code / NIK already exists');
+    if (existingEmp) throw new AppError(409, 'CONFLICT', 'Kode karyawan / NIK sudah terdaftar');
   }
 
   const beforeSnapshot = toEmployeeAuditSnapshot(employee);
@@ -192,7 +192,7 @@ export const deleteEmployee = async (id: string, auditCtx?: AuditContext) => {
       where: { id },
       include: { user: { select: { id: true, email: true, isActive: true } } },
     });
-    if (!employee) throw new AppError(404, 'NOT_FOUND', 'Employee not found');
+    if (!employee) throw new AppError(404, 'NOT_FOUND', 'Karyawan tidak ditemukan');
 
     const [activeAssignments, activeAssignedAssets] = await Promise.all([
       tx.assetAssignment.count({

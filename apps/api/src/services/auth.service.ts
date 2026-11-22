@@ -47,7 +47,7 @@ export const login = async (
       ip,
       userAgent,
     });
-    throw new AppError(401, 'AUTH_ERROR', 'Invalid email or password');
+    throw new AppError(401, 'AUTH_ERROR', 'Email atau kata sandi salah');
   }
 
   if (!user.isActive) {
@@ -60,7 +60,7 @@ export const login = async (
       ip,
       userAgent,
     });
-    throw new AppError(401, 'AUTH_ERROR', 'Account is deactivated');
+    throw new AppError(401, 'AUTH_ERROR', 'Akun Anda telah dinonaktifkan');
   }
 
   // 2. Cek password
@@ -75,7 +75,7 @@ export const login = async (
       ip,
       userAgent,
     });
-    throw new AppError(401, 'AUTH_ERROR', 'Invalid email or password');
+    throw new AppError(401, 'AUTH_ERROR', 'Email atau kata sandi salah');
   }
 
   // 3. Update last login
@@ -183,7 +183,7 @@ export const getProfile = async (userId: string) => {
   });
 
   if (!user) {
-    throw new AppError(404, 'NOT_FOUND', 'User not found');
+    throw new AppError(404, 'NOT_FOUND', 'Pengguna tidak ditemukan');
   }
 
   return {

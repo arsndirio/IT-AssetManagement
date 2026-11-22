@@ -22,7 +22,7 @@ const validateTarget = (target: 'body' | 'query', schema: ZodSchema, errorMessag
 };
 
 export const validate = (schema: ZodSchema) =>
-  validateTarget('body', schema, 'Invalid input data');
+  validateTarget('body', schema, 'Data input tidak valid');
 
 export const validateQuery = (schema: ZodSchema) =>
-  validateTarget('query', schema, 'Invalid query parameters');
+  validateTarget('query', schema, 'Parameter query tidak valid');

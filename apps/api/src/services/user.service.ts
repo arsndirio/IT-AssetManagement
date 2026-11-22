@@ -46,7 +46,7 @@ export const createUser = async (data: any, auditCtx?: AuditContext) => {
 export const updateUser = (id: string, data: any, auditCtx?: AuditContext) =>
   prisma.$transaction(async (tx) => {
     const before = await tx.user.findUnique({ where: { id }, select: safeUserSelect });
-    if (!before) throw new AppError(404, 'NOT_FOUND', 'User not found');
+    if (!before) throw new AppError(404, 'NOT_FOUND', 'Pengguna tidak ditemukan');
 
     const after = await tx.user.update({
       where: { id },
@@ -72,7 +72,7 @@ export const updateUser = (id: string, data: any, auditCtx?: AuditContext) =>
 export const deleteUser = (id: string, auditCtx?: AuditContext) =>
   prisma.$transaction(async (tx) => {
     const before = await tx.user.findUnique({ where: { id }, select: safeUserSelect });
-    if (!before) throw new AppError(404, 'NOT_FOUND', 'User not found');
+    if (!before) throw new AppError(404, 'NOT_FOUND', 'Pengguna tidak ditemukan');
 
     const deleted = await tx.user.delete({
       where: { id },
@@ -99,7 +99,7 @@ export const resetPassword = async (id: string, password: string, auditCtx?: Aud
       where: { id },
       select: { id: true, email: true, fullName: true },
     });
-    if (!user) throw new AppError(404, 'NOT_FOUND', 'User not found');
+    if (!user) throw new AppError(404, 'NOT_FOUND', 'Pengguna tidak ditemukan');
 
     const updated = await tx.user.update({
       where: { id },

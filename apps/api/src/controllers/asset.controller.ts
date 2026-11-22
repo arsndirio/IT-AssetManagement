@@ -29,7 +29,7 @@ export const upload = multer({
     if (file.mimetype.match(/^image\/(jpg|jpeg|png)$/)) {
       cb(null, true);
     } else {
-      cb(new AppError(400, 'BAD_REQUEST', 'Only JPG, JPEG, and PNG images are allowed') as any);
+      cb(new AppError(400, 'BAD_REQUEST', 'Hanya file gambar JPG, JPEG, dan PNG yang diizinkan') as any);
     }
   }
 });
@@ -84,7 +84,7 @@ export const remove = asyncHandler(async (req: Request, res: Response) => {
 
 export const uploadPhoto = asyncHandler(async (req: Request, res: Response) => {
   if (!req.file) {
-    throw new AppError(400, 'BAD_REQUEST', 'No photo uploaded');
+    throw new AppError(400, 'BAD_REQUEST', 'Tidak ada foto yang diunggah');
   }
   const photoUrl = `/uploads/assets/${req.file.filename}`;
   const data = await assetService.updatePhoto(req.params.id, photoUrl, getAuditContext(req));

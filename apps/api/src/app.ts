@@ -43,7 +43,7 @@ app.use((req, res) => {
     success: false,
     error: {
       code: 'NOT_FOUND',
-      message: 'Route not found',
+      message: 'Endpoint tidak ditemukan',
     },
   });
 });
@@ -55,23 +55,27 @@ app.use((err: any, req: express.Request, res: express.Response, _next: express.N
   }
 
   if (err instanceof ZodError) {
-    return sendError(res, 'VALIDATION_ERROR', 'Invalid input data', 400, err.flatten().fieldErrors);
+    return sendError(res, 'VALIDATION_ERROR', 'Data input tidak valid', 400, err.flatten().fieldErrors);
   }
 
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
     if (err.code === 'P2002') {
-      return sendError(res, 'CONFLICT', 'Data already exists', 409);
+      return sendError(res, 'CONFLICT', 'Data sudah ada', 409);
     }
     if (err.code === 'P2003') {
       return sendError(res, 'CONFLICT', 'Data masih direferensikan oleh record lain dan tidak dapat dihapus', 409);
     }
     if (err.code === 'P2025') {
-      return sendError(res, 'NOT_FOUND', 'Data not found', 404);
+      return sendError(res, 'NOT_FOUND', 'Data tidak ditemukan', 404);
     }
   }
 
   if (err instanceof multer.MulterError) {
-    return sendError(res, 'BAD_REQUEST', err.message, 400);
+    const multerMsg =
+      err.code === 'LIMIT_FILE_SIZE'
+        ? 'Ukuran file melebihi batas maksimum yang diizinkan'
+        : `Gagal mengunggah file: ${err.message}`;
+    return sendError(res, 'BAD_REQUEST', multerMsg, 400);
   }
 
   logger.error('Unhandled server error', {

@@ -10,7 +10,7 @@ export const getMyAssets = asyncHandler(async (req: Request, res: Response) => {
   const user = (req as any).user;
 
   if (!user) {
-    throw new AppError(401, 'UNAUTHORIZED', 'User not authenticated');
+    throw new AppError(401, 'UNAUTHORIZED', 'Pengguna belum terautentikasi');
   }
 
   const employee = await prisma.employee.findUnique({
@@ -18,7 +18,7 @@ export const getMyAssets = asyncHandler(async (req: Request, res: Response) => {
   });
 
   if (!employee) {
-    throw new AppError(404, 'NOT_FOUND', 'Employee record not found for this user');
+    throw new AppError(404, 'NOT_FOUND', 'Data karyawan untuk akun ini tidak ditemukan');
   }
 
   const assets = await prisma.asset.findMany({
@@ -41,12 +41,12 @@ export const getMyAssets = asyncHandler(async (req: Request, res: Response) => {
 export const reportIssue = asyncHandler(async (req: Request, res: Response) => {
   const user = (req as any).user;
   if (!user) {
-    throw new AppError(401, 'UNAUTHORIZED', 'User not authenticated');
+    throw new AppError(401, 'UNAUTHORIZED', 'Pengguna belum terautentikasi');
   }
 
   const { assetId, description } = req.body;
   if (!assetId || !description) {
-    throw new AppError(400, 'BAD_REQUEST', 'assetId and description are required');
+    throw new AppError(400, 'BAD_REQUEST', 'assetId dan deskripsi kerusakan wajib diisi');
   }
 
   const employee = await prisma.employee.findUnique({
@@ -54,7 +54,7 @@ export const reportIssue = asyncHandler(async (req: Request, res: Response) => {
   });
 
   if (!employee) {
-    throw new AppError(404, 'NOT_FOUND', 'Employee record not found');
+    throw new AppError(404, 'NOT_FOUND', 'Data karyawan tidak ditemukan');
   }
 
   const asset = await prisma.asset.findFirst({
@@ -62,7 +62,7 @@ export const reportIssue = asyncHandler(async (req: Request, res: Response) => {
   });
 
   if (!asset) {
-    throw new AppError(403, 'FORBIDDEN', 'You do not own this asset');
+    throw new AppError(403, 'FORBIDDEN', 'Anda tidak memiliki izin atas aset ini');
   }
 
   // Delegasi ke maintenanceService.startMaintenance (keputusan arsitektur "detach at start":

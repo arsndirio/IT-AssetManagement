@@ -159,7 +159,7 @@ export const getById = async (id: string) => {
       },
     }
   });
-  if (!asset) throw new AppError(404, 'NOT_FOUND', 'Asset not found');
+  if (!asset) throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
 
   const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const actorIds = Array.from(
@@ -315,7 +315,7 @@ export const generateAssetQrPng = async (id: string): Promise<Buffer> => {
     select: { id: true },
   });
   if (!asset) {
-    throw new AppError(404, 'NOT_FOUND', 'Asset not found');
+    throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
   }
 
   const baseUrl = env.APP_PUBLIC_URL.replace(/\/+$/, '');
@@ -339,7 +339,7 @@ export const create = async (data: any, createdBy: string, auditCtx?: AuditConte
     select: { id: true },
   });
   if (existingSerial) {
-    throw new AppError(409, 'CONFLICT', 'Serial number or Asset tag already exists');
+    throw new AppError(409, 'CONFLICT', 'Serial number atau Asset Tag sudah digunakan');
   }
 
   if (manualTag) {
@@ -348,7 +348,7 @@ export const create = async (data: any, createdBy: string, auditCtx?: AuditConte
       select: { id: true },
     });
     if (existingTag) {
-      throw new AppError(409, 'CONFLICT', 'Serial number or Asset tag already exists');
+      throw new AppError(409, 'CONFLICT', 'Serial number atau Asset Tag sudah digunakan');
     }
   }
 
@@ -414,7 +414,7 @@ export const update = async (
 ) => {
   return prisma.$transaction(async (tx) => {
     const asset = await tx.asset.findFirst({ where: { id, deletedAt: null } });
-    if (!asset) throw new AppError(404, 'NOT_FOUND', 'Asset not found');
+    if (!asset) throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
 
     if (submittedAssetTag !== undefined) {
       const normalizedSubmitted =
@@ -431,7 +431,7 @@ export const update = async (
           serialNumber: data.serialNumber,
         },
       });
-      if (existing) throw new AppError(409, 'CONFLICT', 'Serial number or Asset tag already exists');
+      if (existing) throw new AppError(409, 'CONFLICT', 'Serial number atau Asset Tag sudah digunakan');
     }
 
     const updateData: any = { ...data };
@@ -464,12 +464,12 @@ export const update = async (
       data: updateData,
     });
     if (updated.count === 0) {
-      throw new AppError(404, 'NOT_FOUND', 'Asset not found');
+      throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
     }
 
     const updatedAsset = await tx.asset.findFirst({ where: { id, deletedAt: null } });
     if (!updatedAsset) {
-      throw new AppError(404, 'NOT_FOUND', 'Asset not found');
+      throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
     }
 
     const { oldValues, newValues } = diffChanges(asset, updatedAsset);
@@ -733,7 +733,7 @@ export const assignAsset = async (
   auditCtx?: AuditContext
 ) => {
   const employee = await prisma.employee.findUnique({ where: { id: employeeId } });
-  if (!employee) throw new AppError(404, 'NOT_FOUND', 'Employee not found');
+  if (!employee) throw new AppError(404, 'NOT_FOUND', 'Karyawan tidak ditemukan');
 
   return prisma.$transaction(async (tx) => {
     const asset = await tx.asset.findUnique({ where: { id: assetId } });

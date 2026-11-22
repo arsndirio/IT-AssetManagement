@@ -212,7 +212,7 @@ export const completeMaintenance = async (
       include: { asset: true },
     });
 
-    if (!record) throw new AppError(404, 'NOT_FOUND', 'Record not found');
+    if (!record) throw new AppError(404, 'NOT_FOUND', 'Data maintenance tidak ditemukan');
     if (record.status !== 'IN_PROGRESS') {
       throw new AppError(409, 'CONFLICT', 'Hanya record maintenance berstatus IN_PROGRESS yang dapat diselesaikan');
     }
@@ -325,7 +325,7 @@ export const cancelMaintenance = async (
       include: { asset: true },
     });
 
-    if (!record) throw new AppError(404, 'NOT_FOUND', 'Record not found');
+    if (!record) throw new AppError(404, 'NOT_FOUND', 'Data maintenance tidak ditemukan');
     if (record.status !== 'IN_PROGRESS') {
       throw new AppError(409, 'CONFLICT', 'Hanya record maintenance berstatus IN_PROGRESS yang dapat dibatalkan');
     }
@@ -409,7 +409,7 @@ export const cancelMaintenance = async (
 export const deleteMaintenance = async (id: string, auditCtx?: AuditContext) => {
   return prisma.$transaction(async (tx) => {
     const record = await tx.maintenanceRecord.findUnique({ where: { id } });
-    if (!record) throw new AppError(404, 'NOT_FOUND', 'Record not found');
+    if (!record) throw new AppError(404, 'NOT_FOUND', 'Data maintenance tidak ditemukan');
     if (record.status === 'IN_PROGRESS') {
       throw new AppError(409, 'CONFLICT', 'Tidak dapat menghapus record maintenance yang masih IN_PROGRESS');
     }

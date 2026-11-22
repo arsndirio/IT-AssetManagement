@@ -170,16 +170,16 @@ export const rotateSession = async (
   });
 
   if (outcome.kind === 'INVALID') {
-    throw new AppError(401, 'AUTH_ERROR', 'Refresh token invalid');
+    throw new AppError(401, 'AUTH_ERROR', 'Refresh token tidak valid');
   }
   if (outcome.kind === 'REUSED') {
-    throw new AppError(401, 'AUTH_ERROR', 'Refresh token reuse detected');
+    throw new AppError(401, 'AUTH_ERROR', 'Terdeteksi penggunaan ulang refresh token (sesi dicabut)');
   }
   if (outcome.kind === 'EXPIRED') {
-    throw new AppError(401, 'AUTH_ERROR', 'Refresh token expired');
+    throw new AppError(401, 'AUTH_ERROR', 'Refresh token sudah kedaluwarsa');
   }
   if (outcome.kind === 'INACTIVE_USER') {
-    throw new AppError(401, 'AUTH_ERROR', 'Account is deactivated');
+    throw new AppError(401, 'AUTH_ERROR', 'Akun Anda telah dinonaktifkan');
   }
 
   return outcome;

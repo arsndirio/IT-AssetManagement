@@ -6,7 +6,7 @@ export const authenticate = (req: Request, res: Response, next: NextFunction) =>
   const authHeader = req.headers.authorization;
 
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return sendError(res, 'UNAUTHORIZED', 'Access token is missing or invalid', 401);
+    return sendError(res, 'UNAUTHORIZED', 'Token akses tidak ditemukan atau tidak valid', 401);
   }
 
   const token = authHeader.split(' ')[1];
@@ -17,6 +17,6 @@ export const authenticate = (req: Request, res: Response, next: NextFunction) =>
     req.user = decoded; 
     return next();
   } catch (error) {
-    return sendError(res, 'UNAUTHORIZED', 'Invalid or expired token', 401);
+    return sendError(res, 'UNAUTHORIZED', 'Token tidak valid atau sudah kedaluwarsa', 401);
   }
 };
