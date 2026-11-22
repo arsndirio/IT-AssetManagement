@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import { QueryProvider } from '@/providers/query-provider';
+import { AuthProvider } from '@/providers/auth-provider';
 import { AntdRegistry } from '@ant-design/nextjs-registry';
 import "./globals.css";
 
@@ -20,7 +21,9 @@ export default function RootLayout({
     <html lang="en">
       <body className={inter.className}>
         <QueryProvider>
-          <AntdRegistry>{children}</AntdRegistry>
+          <AuthProvider>
+            <AntdRegistry>{children}</AntdRegistry>
+          </AuthProvider>
         </QueryProvider>
       </body>
     </html>

@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import { api } from '@/lib/api';
 
 export interface User {
   id: string;
@@ -15,45 +14,43 @@ interface AuthState {
   user: User | null;
   token: string | null;
   isAuthenticated: boolean;
+  initialized: boolean;
   setAuth: (user: User, token: string) => void;
-  logout: () => void;
-  rehydrate: () => void;
+  clearAuth: () => void;
+  setInitialized: (initialized: boolean) => void;
 }
+
+const LEGACY_AUTH_KEYS = ['access_token', 'user'];
+
+export const clearLegacyAuthStorage = (): void => {
+  if (typeof window === 'undefined') return;
+  try {
+    for (const key of LEGACY_AUTH_KEYS) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Abaikan jika storage diblokir
+  }
+};
 
 export const useAuthStore = create<AuthState>((set) => ({
   user: null,
   token: null,
   isAuthenticated: false,
+  initialized: false,
 
   setAuth: (user, token) => {
-    localStorage.setItem('access_token', token);
-    localStorage.setItem('user', JSON.stringify(user));
-    set({ user, token, isAuthenticated: true });
+    clearLegacyAuthStorage();
+    set({ user, token, isAuthenticated: true, initialized: true });
   },
 
-  logout: () => {
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('user');
-    set({ user: null, token: null, isAuthenticated: false });
+  clearAuth: () => {
+    clearLegacyAuthStorage();
+    set({ user: null, token: null, isAuthenticated: false, initialized: true });
   },
 
-  // Fungsi untuk restore state dari localStorage saat refresh
-  rehydrate: () => {
-    const token = localStorage.getItem('access_token');
-    const userStr = localStorage.getItem('user');
-    if (token && userStr) {
-      try {
-        const user = JSON.parse(userStr);
-        set({ user, token, isAuthenticated: true });
-      } catch {
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('user');
-      }
-    }
+  setInitialized: (initialized) => {
+    clearLegacyAuthStorage();
+    set({ initialized });
   },
 }));
-
-export const loginApi = async (email: string, password: string) => {
-  const response = await api.post('/auth/login', { email, password });
-  return response.data.data;
-};

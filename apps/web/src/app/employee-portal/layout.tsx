@@ -12,7 +12,9 @@ import {
   MenuUnfoldOutlined
 } from '@ant-design/icons';
 import { useRouter, usePathname } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@/stores/auth-store';
+import { logoutApi } from '@/lib/api';
 
 const { Header, Sider, Content } = Layout;
 
@@ -23,25 +25,20 @@ export default function EmployeePortalLayout({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { user, isAuthenticated, logout, rehydrate } = useAuthStore();
-  const [isChecking, setIsChecking] = useState(true);
+  const queryClient = useQueryClient();
+  const { user, isAuthenticated, initialized } = useAuthStore();
   const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
-    rehydrate();
-    const timer = setTimeout(() => {
-      const currentState = useAuthStore.getState();
-      if (!currentState.isAuthenticated) {
-        router.push('/login');
-      } else if (currentState.user?.role?.name !== 'EMPLOYEE') {
-        router.push('/dashboard');
-      }
-      setIsChecking(false);
-    }, 100);
-    return () => clearTimeout(timer);
-  }, [router, rehydrate]);
+    if (!initialized) return;
+    if (!isAuthenticated) {
+      router.replace('/login');
+    } else if (user?.role?.name !== 'EMPLOYEE') {
+      router.replace('/dashboard');
+    }
+  }, [initialized, isAuthenticated, user, router]);
 
-  if (isChecking) {
+  if (!initialized) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
         <div className="text-center">
@@ -54,9 +51,10 @@ export default function EmployeePortalLayout({
 
   if (!isAuthenticated || user?.role?.name !== 'EMPLOYEE') return null;
 
-  const handleLogout = () => {
-    logout();
-    router.push('/login');
+  const handleLogout = async () => {
+    await logoutApi();
+    queryClient.clear();
+    router.replace('/login');
   };
 
   const userMenuItems = [

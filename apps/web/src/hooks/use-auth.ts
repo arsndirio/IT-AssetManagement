@@ -1,10 +1,12 @@
-import { useMutation } from '@tanstack/react-query';
-import { loginApi, useAuthStore } from '@/stores/auth-store';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { loginApi } from '@/lib/api';
+import { useAuthStore } from '@/stores/auth-store';
 import { message } from 'antd';
 import { useRouter } from 'next/navigation';
 
 export const useLogin = () => {
   const setAuth = useAuthStore((state) => state.setAuth);
+  const queryClient = useQueryClient();
   const router = useRouter();
 
   return useMutation({
@@ -14,6 +16,7 @@ export const useLogin = () => {
     },
     retry: 0,
     onSuccess: (data) => {
+      queryClient.clear();
       setAuth(data.user, data.accessToken);
       message.destroy();
       message.success('Login berhasil! Mengalihkan...');

@@ -1,44 +1,146 @@
-import axios from 'axios';
+import axios, { InternalAxiosRequestConfig } from 'axios';
 import { message } from 'antd';
+import { clearLegacyAuthStorage, useAuthStore } from '@/stores/auth-store';
+
+type RetryableRequestConfig = InternalAxiosRequestConfig & { _retry?: boolean };
 
 const api = axios.create({
   baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3003/api',
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
-// Request Interceptor: Auto-attach token
+let refreshPromise: Promise<string> | null = null;
+let bootstrapPromise: Promise<void> | null = null;
+let isRedirectingToLogin = false;
+
+const setAuthHeader = (config: InternalAxiosRequestConfig, token: string) => {
+  const headers = config.headers as any;
+  if (headers && typeof headers.set === 'function') {
+    headers.set('Authorization', `Bearer ${token}`);
+  } else {
+    config.headers = {
+      ...(headers || {}),
+      Authorization: `Bearer ${token}`,
+    } as any;
+  }
+};
+
+const isAuthRouteWithoutRefresh = (url?: string): boolean => {
+  if (!url) return false;
+  return (
+    url.includes('/auth/login') ||
+    url.includes('/auth/refresh') ||
+    url.includes('/auth/logout')
+  );
+};
+
+export const refreshAccessToken = async (): Promise<string> => {
+  if (!refreshPromise) {
+    refreshPromise = api
+      .post('/auth/refresh')
+      .then((res) => {
+        const { user, accessToken } = res.data.data;
+        isRedirectingToLogin = false;
+        useAuthStore.getState().setAuth(user, accessToken);
+        return accessToken as string;
+      })
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
+};
+
+export const bootstrapAuth = async (): Promise<void> => {
+  clearLegacyAuthStorage();
+  if (!bootstrapPromise) {
+    bootstrapPromise = (async () => {
+      const state = useAuthStore.getState();
+      if (state.isAuthenticated && state.token) {
+        state.setInitialized(true);
+        return;
+      }
+
+      try {
+        await refreshAccessToken();
+      } catch {
+        useAuthStore.getState().clearAuth();
+      }
+    })();
+  }
+  return bootstrapPromise;
+};
+
+export const loginApi = async (email: string, password: string) => {
+  const response = await api.post('/auth/login', { email, password });
+  return response.data.data;
+};
+
+export const logoutApi = async (): Promise<void> => {
+  try {
+    await api.post('/auth/logout');
+  } catch {
+    // Tetap bersihkan state sesi di client
+  } finally {
+    isRedirectingToLogin = false;
+    useAuthStore.getState().clearAuth();
+  }
+};
+
+// Request Interceptor: baca access token strictly in-memory
 api.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('access_token');
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
+    if (!config.url?.includes('/auth/refresh')) {
+      const token = useAuthStore.getState().token;
+      if (token) {
+        setAuthHeader(config, token);
+      }
     }
     return config;
   },
-  (error) => {
-    return Promise.reject(error);
-  }
+  (error) => Promise.reject(error)
 );
 
-// Response Interceptor: Handle 401 Unauthorized
+// Response Interceptor: 401 -> single-flight refresh & retry sekali
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
-    if (error.response?.status === 401) {
-      // Token expired atau invalid
-      localStorage.removeItem('access_token');
-      localStorage.removeItem('user');
-      
-      // Redirect ke login (hanya jika bukan di halaman login)
-      if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+  async (error) => {
+    const status = error.response?.status;
+    const originalRequest = error.config as RetryableRequestConfig | undefined;
+
+    if (
+      status !== 401 ||
+      !originalRequest ||
+      originalRequest._retry ||
+      isAuthRouteWithoutRefresh(originalRequest.url)
+    ) {
+      return Promise.reject(error);
+    }
+
+    originalRequest._retry = true;
+
+    try {
+      const newToken = await refreshAccessToken();
+      setAuthHeader(originalRequest, newToken);
+      return api(originalRequest);
+    } catch (refreshError) {
+      useAuthStore.getState().clearAuth();
+
+      if (
+        typeof window !== 'undefined' &&
+        window.location.pathname !== '/login' &&
+        !isRedirectingToLogin
+      ) {
+        isRedirectingToLogin = true;
+        message.error('Sesi Anda telah berakhir. Silakan login kembali.');
         window.location.href = '/login';
       }
-      
-      message.error('Sesi Anda telah berakhir. Silakan login kembali.');
+
+      return Promise.reject(refreshError);
     }
-    return Promise.reject(error);
   }
 );
 

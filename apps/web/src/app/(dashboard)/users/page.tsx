@@ -14,8 +14,7 @@ const ROLE_LABELS: Record<string, string> = {
 
 export default function UsersPage() {
   const router = useRouter();
-  const { user, isAuthenticated, rehydrate } = useAuthStore();
-  const [isChecking, setIsChecking] = useState(true);
+  const { user, isAuthenticated, initialized } = useAuthStore();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -23,9 +22,9 @@ export default function UsersPage() {
   const [form] = Form.useForm();
   const [resetForm] = Form.useForm();
   
-  const isAdmin = isAuthenticated && user?.role?.name === 'ADMIN';
-  const { data: users, isLoading } = useUsers(!isChecking && isAdmin);
-  const { data: roles, isLoading: isLoadingRoles } = useRoles(!isChecking && isAdmin);
+  const isAdmin = initialized && isAuthenticated && user?.role?.name === 'ADMIN';
+  const { data: users, isLoading } = useUsers(isAdmin);
+  const { data: roles, isLoading: isLoadingRoles } = useRoles(isAdmin);
 
   const roleOptions = React.useMemo(
     () =>
@@ -42,24 +41,19 @@ export default function UsersPage() {
   const resetMutation = useResetPassword();
 
   useEffect(() => {
-    rehydrate();
-    const timer = setTimeout(() => {
-      const currentState = useAuthStore.getState();
-      if (!currentState.isAuthenticated) {
-        router.push('/login');
-      } else if (currentState.user?.role?.name !== 'ADMIN') {
-        router.push(
-          currentState.user?.role?.name === 'EMPLOYEE'
-            ? '/employee-portal/my-assets'
-            : '/dashboard'
-        );
-      }
-      setIsChecking(false);
-    }, 100);
-    return () => clearTimeout(timer);
-  }, [router, rehydrate]);
+    if (!initialized) return;
+    if (!isAuthenticated) {
+      router.replace('/login');
+    } else if (user?.role?.name !== 'ADMIN') {
+      router.replace(
+        user?.role?.name === 'EMPLOYEE'
+          ? '/employee-portal/my-assets'
+          : '/dashboard'
+      );
+    }
+  }, [initialized, isAuthenticated, user, router]);
 
-  if (isChecking) {
+  if (!initialized) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
         <div className="text-center">
