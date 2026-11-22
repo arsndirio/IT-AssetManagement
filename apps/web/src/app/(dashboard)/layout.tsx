@@ -18,7 +18,8 @@ import {
   ShopOutlined,
   MenuOutlined,
   SafetyCertificateOutlined,
-  CloseOutlined
+  CloseOutlined,
+  HistoryOutlined
 } from '@ant-design/icons';
 import { useRouter, usePathname } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
@@ -325,14 +326,22 @@ export default function DashboardLayout({
       items: [
         { key: '/maintenance', icon: <ToolOutlined />, label: 'Maintenance' },
         { key: '/reports', icon: <FileTextOutlined />, label: 'Reports' },
-        ...(isAdmin ? [{ key: '/users', icon: <UserOutlined />, label: 'Users' }] : []),
+        ...(isAdmin
+          ? [
+              { key: '/audit-logs', icon: <HistoryOutlined />, label: 'Audit Logs' },
+              { key: '/users', icon: <UserOutlined />, label: 'Users' },
+            ]
+          : []),
       ]
     }
   ];
 
-  const pageName = pathname === '/dashboard' 
-    ? 'Dashboard' 
-    : pathname.slice(1).charAt(0).toUpperCase() + pathname.slice(2);
+  const pageName =
+    pathname === '/dashboard'
+      ? 'Dashboard'
+      : pathname === '/audit-logs'
+      ? 'Audit Logs'
+      : pathname.slice(1).charAt(0).toUpperCase() + pathname.slice(2);
 
   const roleLabel = user?.role?.name === 'ADMIN' 
     ? 'Administrator' 
