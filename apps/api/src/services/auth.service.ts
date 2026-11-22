@@ -2,7 +2,12 @@ import prisma from '../prisma/client';
 import { comparePassword } from '../utils/password';
 import { generateAccessToken } from '../utils/jwt';
 import { AppError } from '../utils/app-error';
-import { createSession, SessionClientMeta } from './refresh-session.service';
+import {
+  createSession,
+  rotateSession,
+  revokeByToken,
+  SessionClientMeta,
+} from './refresh-session.service';
 
 export const login = async (
   email: string,
@@ -61,6 +66,38 @@ export const login = async (
     accessToken,
     refreshToken,
   };
+};
+
+export const refreshAuth = async (
+  rawRefreshToken: string,
+  meta: SessionClientMeta = {}
+) => {
+  const { rawToken, user } = await rotateSession(rawRefreshToken, meta);
+
+  const tokenPayload = {
+    userId: user.id,
+    email: user.email,
+    roleId: user.roleId,
+    roleName: user.role.name,
+  };
+
+  const accessToken = generateAccessToken(tokenPayload);
+
+  return {
+    user: {
+      id: user.id,
+      email: user.email,
+      fullName: user.fullName,
+      role: user.role,
+    },
+    accessToken,
+    refreshToken: rawToken,
+  };
+};
+
+export const logoutAuth = async (rawRefreshToken?: string) => {
+  if (!rawRefreshToken) return;
+  await revokeByToken(rawRefreshToken);
 };
 
 export const getProfile = async (userId: string) => {

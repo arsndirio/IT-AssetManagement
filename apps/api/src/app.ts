@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import multer from 'multer';
+import cookieParser from 'cookie-parser';
 import { Prisma } from '@prisma/client';
 import { ZodError } from 'zod';
 import { env } from './config/env';
@@ -27,9 +28,10 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
 }));
 
-// Body parser
+// Body & Cookie parsers
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
+app.use(cookieParser());
 
 // Static files for uploads
 app.use('/uploads', express.static('uploads'));
