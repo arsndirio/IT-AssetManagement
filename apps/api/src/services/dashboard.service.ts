@@ -1,4 +1,14 @@
+import { AssetStatus } from '@prisma/client';
 import prisma from '../prisma/client';
+
+const ALL_ASSET_STATUSES: AssetStatus[] = [
+  AssetStatus.AVAILABLE,
+  AssetStatus.ASSIGNED,
+  AssetStatus.UNDER_MAINTENANCE,
+  AssetStatus.DAMAGED,
+  AssetStatus.LOST,
+  AssetStatus.RETIRED,
+];
 
 export const getDashboardStats = async () => {
   const [
@@ -6,6 +16,9 @@ export const getDashboardStats = async () => {
     availableAssets,
     assignedAssets,
     maintenanceAssets,
+    statusGroups,
+    categoryGroups,
+    categories,
     recentAssignments,
     recentMaintenance,
     expiringWarranties
@@ -14,6 +27,26 @@ export const getDashboardStats = async () => {
     prisma.asset.count({ where: { status: 'AVAILABLE', deletedAt: null } }),
     prisma.asset.count({ where: { status: 'ASSIGNED', deletedAt: null } }),
     prisma.asset.count({ where: { status: 'UNDER_MAINTENANCE', deletedAt: null } }),
+
+    // Agregasi jumlah aset aktif per status
+    prisma.asset.groupBy({
+      by: ['status'],
+      where: { deletedAt: null },
+      _count: { _all: true },
+    }),
+
+    // Agregasi jumlah aset aktif per kategori
+    prisma.asset.groupBy({
+      by: ['categoryId'],
+      where: { deletedAt: null },
+      _count: { _all: true },
+    }),
+
+    // Daftar seluruh kategori agar kategori berjumlah 0 tetap tampil
+    prisma.assetCategory.findMany({
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
+    }),
     
     // Recent assignments
     prisma.assetAssignment.findMany({
@@ -62,6 +95,25 @@ export const getDashboardStats = async () => {
     }))
   ].sort((a, b) => (b.time as any) - (a.time as any)).slice(0, 5);
 
+  const statusCountMap = new Map<AssetStatus, number>(
+    statusGroups.map((row) => [row.status, row._count._all])
+  );
+  const assetsByStatus = ALL_ASSET_STATUSES.map((status) => ({
+    status,
+    count: statusCountMap.get(status) ?? 0,
+  }));
+
+  const categoryCountMap = new Map<string, number>(
+    categoryGroups.map((row) => [row.categoryId, row._count._all])
+  );
+  const assetsByCategory = categories
+    .map((cat) => ({
+      categoryId: cat.id,
+      categoryName: cat.name,
+      count: categoryCountMap.get(cat.id) ?? 0,
+    }))
+    .sort((a, b) => b.count - a.count || a.categoryName.localeCompare(b.categoryName));
+
   return {
     statistics: {
       totalAssets,
@@ -69,6 +121,8 @@ export const getDashboardStats = async () => {
       assignedAssets,
       maintenanceAssets
     },
+    assetsByStatus,
+    assetsByCategory,
     recentActivities: activities,
     expiringWarranties: expiringWarranties.map(a => {
       const daysLeft = Math.ceil((new Date(a.warrantyExpiry!).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24));
