@@ -18,6 +18,7 @@ import {
   ShopOutlined,
   MenuOutlined,
   SafetyCertificateOutlined,
+  FileProtectOutlined,
   CloseOutlined,
   HistoryOutlined
 } from '@ant-design/icons';
@@ -308,6 +309,7 @@ export default function DashboardLayout({
       items: [
         { key: '/dashboard', icon: <DashboardOutlined />, label: 'Dashboard' },
         { key: '/assets', icon: <LaptopOutlined />, label: 'Assets' },
+        { key: '/warranty', icon: <FileProtectOutlined />, label: 'Warranty' },
         { key: '/employees', icon: <TeamOutlined />, label: 'Employees' },
       ]
     },
@@ -341,6 +343,8 @@ export default function DashboardLayout({
       ? 'Dashboard'
       : pathname === '/audit-logs'
       ? 'Audit Logs'
+      : pathname.startsWith('/warranty')
+      ? 'Monitoring Garansi'
       : pathname.startsWith('/assets/') && pathname.endsWith('/label')
       ? 'Cetak Label Aset'
       : pathname.startsWith('/assets/')

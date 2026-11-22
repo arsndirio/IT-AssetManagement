@@ -14,6 +14,7 @@ import {
 import { useAuthStore } from '@/stores/auth-store';
 import { DashboardAssetStatus, useDashboardStats } from '@/hooks/use-dashboard';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import dynamic from 'next/dynamic';
 
 const DashboardCharts = dynamic(() => import('@/components/DashboardCharts'), {
@@ -76,6 +77,7 @@ export default function DashboardPage() {
     statistics,
     assetsByStatus = [],
     assetsByCategory = [],
+    warrantySummary = { expiringSoon: 0, expired: 0, active: 0, noWarranty: 0 },
     recentActivities,
     expiringWarranties,
   } = data;
@@ -223,9 +225,52 @@ export default function DashboardPage() {
                 <WarningOutlined className="text-orange-500 mr-2" />
                 Garansi Segera Habis
               </span>
-            } 
+            }
+            extra={
+              <Link
+                href="/warranty?tab=EXPIRING_SOON"
+                className="text-sm font-medium hover:underline"
+                style={{ color: '#009CCF' }}
+              >
+                Lihat semua
+              </Link>
+            }
             className="shadow-sm h-full min-h-[300px]"
           >
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4 pb-3 border-b border-gray-100">
+              <Link
+                href="/warranty?tab=EXPIRING_SOON"
+                className="rounded-md px-2.5 py-2 border transition-colors hover:opacity-90"
+                style={{ backgroundColor: '#fffbeb', borderColor: '#fde68a', textDecoration: 'none' }}
+              >
+                <div className="text-[11px] font-medium" style={{ color: '#92400e' }}>Segera Habis</div>
+                <div className="text-base font-bold" style={{ color: '#d97706' }}>{warrantySummary.expiringSoon}</div>
+              </Link>
+              <Link
+                href="/warranty?tab=EXPIRED"
+                className="rounded-md px-2.5 py-2 border transition-colors hover:opacity-90"
+                style={{ backgroundColor: '#fef2f2', borderColor: '#fecaca', textDecoration: 'none' }}
+              >
+                <div className="text-[11px] font-medium" style={{ color: '#991b1b' }}>Kedaluwarsa</div>
+                <div className="text-base font-bold" style={{ color: '#dc2626' }}>{warrantySummary.expired}</div>
+              </Link>
+              <Link
+                href="/warranty?tab=ACTIVE"
+                className="rounded-md px-2.5 py-2 border transition-colors hover:opacity-90"
+                style={{ backgroundColor: '#f0fdf4', borderColor: '#bbf7d0', textDecoration: 'none' }}
+              >
+                <div className="text-[11px] font-medium" style={{ color: '#166534' }}>Aktif</div>
+                <div className="text-base font-bold" style={{ color: '#16a34a' }}>{warrantySummary.active}</div>
+              </Link>
+              <Link
+                href="/warranty?tab=NO_WARRANTY"
+                className="rounded-md px-2.5 py-2 border transition-colors hover:opacity-90"
+                style={{ backgroundColor: '#F9FAFB', borderColor: '#E5E7EB', textDecoration: 'none' }}
+              >
+                <div className="text-[11px] font-medium" style={{ color: '#4B5563' }}>Tanpa Garansi</div>
+                <div className="text-base font-bold" style={{ color: '#374151' }}>{warrantySummary.noWarranty}</div>
+              </Link>
+            </div>
             <List
               itemLayout="horizontal"
               dataSource={expiringWarranties}
@@ -238,7 +283,7 @@ export default function DashboardPage() {
                       <div className="flex justify-between items-center mt-2">
                         <span className="text-sm text-gray-500">{item.employee}</span>
                         <Tag color={item.daysLeft <= 15 ? 'red' : item.daysLeft <= 30 ? 'orange' : 'blue'}>
-                          {item.daysLeft} hari lagi
+                          {item.daysLeft === 0 ? 'Hari ini' : `${item.daysLeft} hari lagi`}
                         </Tag>
                       </div>
                     }

@@ -27,6 +27,8 @@ import {
 import AssetQrImage from '@/components/AssetQrImage';
 import { useCancelMaintenanceRecord } from '@/hooks/use-maintenance';
 import ReasonModal from '@/components/ReasonModal';
+import WarrantyStatusBadge from '@/components/WarrantyStatusBadge';
+import { WARRANTY_STATUS_OPTIONS } from '@/lib/asset-formatters';
 import { useCategories, useBrands, useLocations, useVendors } from '@/hooks/use-master-data';
 import { useEmployees } from '@/hooks/use-employees';
 import { useAuthStore } from '@/stores/auth-store';
@@ -255,6 +257,7 @@ export default function AssetsPage() {
   const [limit, setLimit]                   = useState(10);
   const [statusFilter, setStatusFilter]     = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<string | undefined>(undefined);
+  const [warrantyFilter, setWarrantyFilter] = useState<string | undefined>(undefined);
   const router = useRouter();
   const [sortBy, setSortBy]                 = useState<string>('createdAt');
   const [sortOrder, setSortOrder]           = useState<'asc' | 'desc'>('desc');
@@ -274,6 +277,7 @@ export default function AssetsPage() {
     search: debouncedSearch,
     status: statusFilter || undefined,
     categoryId: categoryFilter,
+    warrantyStatus: warrantyFilter,
     sortBy,
     sortOrder,
   });
@@ -505,6 +509,7 @@ export default function AssetsPage() {
     if (activeSearch) params.set('search', activeSearch);
     if (statusFilter) params.set('status', statusFilter);
     if (categoryFilter) params.set('categoryId', categoryFilter);
+    if (warrantyFilter) params.set('warrantyStatus', warrantyFilter);
     const qs = params.toString();
     router.push(qs ? `/reports?${qs}` : '/reports');
   };
@@ -515,6 +520,7 @@ export default function AssetsPage() {
     setDebouncedSearch('');
     setStatusFilter('');
     setCategoryFilter(undefined);
+    setWarrantyFilter(undefined);
     setSortBy('createdAt');
     setSortOrder('desc');
     setPage(1);
@@ -876,12 +882,19 @@ export default function AssetsPage() {
         title: 'Garansi',
         dataIndex: 'warrantyExpiry',
         key: 'warrantyExpiry',
-        width: 115,
+        width: 195,
         ...sortProps('warrantyExpiry'),
-        render: (v: string | null) => (
-          <span style={{ color: c.textSecondary, fontSize: 13 }}>
-            {v ? dayjs(v).format('DD MMM YYYY') : '—'}
-          </span>
+        render: (v: string | null, record: any) => (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ color: c.textSecondary, fontSize: 13 }}>
+              {v ? dayjs(v).format('DD MMM YYYY') : '—'}
+            </span>
+            <WarrantyStatusBadge
+              status={record.warrantyStatus}
+              daysLeft={record.daysLeft}
+              showDays={Boolean(v)}
+            />
+          </div>
         ),
       },
       {
@@ -939,7 +952,7 @@ export default function AssetsPage() {
           columns={columns}
           dataSource={items}
           rowKey="id"
-          scroll={{ x: 1730 }}
+          scroll={{ x: 1810 }}
           onChange={handleTableSortChange}
           size="small"
           pagination={false}
@@ -1044,6 +1057,14 @@ export default function AssetsPage() {
             {categories?.map((c: any) => <Option key={c.id} value={c.id}>{c.name}</Option>)}
           </Select>
           <Select
+            style={{ width: 205 }}
+            placeholder="Filter Garansi"
+            allowClear
+            value={warrantyFilter}
+            onChange={val => { setWarrantyFilter(val); setPage(1); }}
+            options={WARRANTY_STATUS_OPTIONS}
+          />
+          <Select
             style={{ width: 200 }}
             value={`${sortBy}:${sortOrder}`}
             onChange={(val) => {
@@ -1066,7 +1087,7 @@ export default function AssetsPage() {
             <Option value="condition:asc">Kondisi (A-Z)</Option>
             <Option value="status:asc">Status (A-Z)</Option>
           </Select>
-          {(searchText || categoryFilter || sortBy !== 'createdAt' || sortOrder !== 'desc') && (
+          {(searchText || categoryFilter || warrantyFilter || sortBy !== 'createdAt' || sortOrder !== 'desc') && (
             <Button
               type="text"
               icon={<ReloadOutlined />}

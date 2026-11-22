@@ -26,6 +26,7 @@ import {
   message,
 } from 'antd';
 import AssetQrImage from '@/components/AssetQrImage';
+import WarrantyStatusBadge from '@/components/WarrantyStatusBadge';
 import { downloadAssetQrPng, useAssetById } from '@/hooks/use-assets';
 import {
   ASSET_CONDITION_META,
@@ -284,9 +285,14 @@ export default function AssetDetailPage() {
                 </div>
                 <div style={{ padding: '8px 12px', borderRadius: 6, backgroundColor: '#F9FAFB', border: '1px solid #E5E7EB' }}>
                   <div style={{ fontSize: 11, color: '#6B7280' }}>Akhir Garansi</div>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: '#111827', marginTop: 2 }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: '#111827', marginTop: 2, marginBottom: 4 }}>
                     {formatAssetDate(asset.warrantyExpiry)}
                   </div>
+                  <WarrantyStatusBadge
+                    status={asset.warrantyStatus}
+                    daysLeft={asset.daysLeft}
+                    showDays={Boolean(asset.warrantyExpiry)}
+                  />
                 </div>
               </div>
             </div>
@@ -341,7 +347,16 @@ export default function AssetDetailPage() {
           </Descriptions.Item>
           <Descriptions.Item label="Tanggal Pembelian">{formatAssetDate(asset.purchaseDate)}</Descriptions.Item>
           <Descriptions.Item label="Harga Pembelian">{formatAssetCurrency(asset.purchasePrice)}</Descriptions.Item>
-          <Descriptions.Item label="Tanggal Akhir Garansi">{formatAssetDate(asset.warrantyExpiry)}</Descriptions.Item>
+          <Descriptions.Item label="Tanggal Akhir Garansi">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span>{formatAssetDate(asset.warrantyExpiry)}</span>
+              <WarrantyStatusBadge
+                status={asset.warrantyStatus}
+                daysLeft={asset.daysLeft}
+                showDays={Boolean(asset.warrantyExpiry)}
+              />
+            </div>
+          </Descriptions.Item>
           <Descriptions.Item label="Terakhir Diperbarui">{formatAssetDateTime(asset.updatedAt)}</Descriptions.Item>
           <Descriptions.Item label="Catatan" span={2}>
             {formatAssetNotes(asset.notes)}

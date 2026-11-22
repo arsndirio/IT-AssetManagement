@@ -27,6 +27,7 @@ import { useSearchParams } from 'next/navigation';
 import dayjs, { Dayjs } from 'dayjs';
 import { api } from '@/lib/api';
 import { useCategories, useLocations } from '@/hooks/use-master-data';
+import { WARRANTY_STATUS_OPTIONS } from '@/lib/asset-formatters';
 
 const { Text } = Typography;
 const { RangePicker } = DatePicker;
@@ -82,6 +83,9 @@ function ReportsContent() {
   const [locationId, setLocationId] = useState<string | undefined>(
     searchParams.get('locationId') || undefined
   );
+  const [warrantyStatus, setWarrantyStatus] = useState<string | undefined>(
+    searchParams.get('warrantyStatus') || undefined
+  );
   const [purchaseDateRange, setPurchaseDateRange] = useState<
     [Dayjs | null, Dayjs | null] | null
   >(null);
@@ -93,6 +97,7 @@ function ReportsContent() {
     setStatus(searchParams.get('status') || undefined);
     setCategoryId(searchParams.get('categoryId') || undefined);
     setLocationId(searchParams.get('locationId') || undefined);
+    setWarrantyStatus(searchParams.get('warrantyStatus') || undefined);
   }, [searchParams]);
 
   const handleReset = () => {
@@ -100,6 +105,7 @@ function ReportsContent() {
     setStatus(undefined);
     setCategoryId(undefined);
     setLocationId(undefined);
+    setWarrantyStatus(undefined);
     setPurchaseDateRange(null);
     setFormat('xlsx');
   };
@@ -112,6 +118,7 @@ function ReportsContent() {
       if (status) params.status = status;
       if (categoryId) params.categoryId = categoryId;
       if (locationId) params.locationId = locationId;
+      if (warrantyStatus) params.warrantyStatus = warrantyStatus;
       if (purchaseDateRange?.[0]) {
         params.purchaseDateFrom = purchaseDateRange[0].startOf('day').toISOString();
       }
@@ -242,6 +249,18 @@ function ReportsContent() {
             </Col>
 
             <Col xs={24} md={12} lg={8}>
+              <div className="text-xs font-medium text-gray-600 mb-1">Status Garansi</div>
+              <Select
+                allowClear
+                placeholder="Semua Status Garansi"
+                style={{ width: '100%' }}
+                value={warrantyStatus}
+                onChange={(val) => setWarrantyStatus(val)}
+                options={WARRANTY_STATUS_OPTIONS}
+              />
+            </Col>
+
+            <Col xs={24} md={12} lg={8}>
               <div className="text-xs font-medium text-gray-600 mb-1">Format File</div>
               <Radio.Group
                 value={format}
@@ -267,8 +286,9 @@ function ReportsContent() {
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-gray-100">
             <Text type="secondary" className="text-xs">
-              Kolom export: Asset Tag, Serial Number, Model, Category, Brand, Status, Condition,
-              Location, Holder, Purchase Date, Purchase Price, Warranty Expiry, Vendor.
+              Kolom export (14 kolom): Asset Tag, Serial Number, Model, Category, Brand, Status,
+              Condition, Location, Holder, Purchase Date, Purchase Price, Warranty Expiry,
+              Warranty Status, Vendor.
             </Text>
 
             <Space>

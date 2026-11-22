@@ -29,6 +29,12 @@ export interface DashboardStatsData {
   };
   assetsByStatus: DashboardStatusCount[];
   assetsByCategory: DashboardCategoryCount[];
+  warrantySummary?: {
+    expiringSoon: number;
+    expired: number;
+    active: number;
+    noWarranty: number;
+  };
   recentActivities: Array<{
     id: string;
     action: string;

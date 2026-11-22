@@ -13,9 +13,11 @@ export const useAssets = (
     search?: string;
     status?: string;
     categoryId?: string;
+    warrantyStatus?: string;
     sortBy?: string;
     sortOrder?: 'asc' | 'desc';
-  } = {}
+  } = {},
+  options: { enabled?: boolean } = {}
 ) => {
   return useQuery({
     queryKey: ['assets', params],
@@ -23,6 +25,7 @@ export const useAssets = (
       const res = await api.get('/assets', { params });
       return { data: res.data.data, meta: res.data.meta };
     },
+    enabled: options.enabled ?? true,
     staleTime: 0,
     refetchOnWindowFocus: true,
   });

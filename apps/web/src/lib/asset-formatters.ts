@@ -12,6 +12,77 @@ export const ASSET_STATUS_META: Record<
   RETIRED:           { label: 'Pensiun',     color: '#6B7280', bg: '#F3F4F6' },
 };
 
+export type AssetWarrantyStatus =
+  | 'EXPIRING_SOON'
+  | 'EXPIRED'
+  | 'ACTIVE'
+  | 'NO_WARRANTY';
+
+export const ASSET_WARRANTY_META: Record<
+  AssetWarrantyStatus,
+  { label: string; color: string; bg: string; border: string }
+> = {
+  EXPIRING_SOON: { label: 'Segera Habis',  color: '#d97706', bg: '#fffbeb', border: '#fde68a' },
+  EXPIRED:       { label: 'Kedaluwarsa',   color: '#dc2626', bg: '#fef2f2', border: '#fecaca' },
+  ACTIVE:        { label: 'Aktif',         color: '#16a34a', bg: '#f0fdf4', border: '#bbf7d0' },
+  NO_WARRANTY:   { label: 'Tanpa Garansi', color: '#6B7280', bg: '#F3F4F6', border: '#E5E7EB' },
+};
+
+export const WARRANTY_STATUS_OPTIONS: Array<{ value: AssetWarrantyStatus; label: string }> = [
+  { value: 'EXPIRING_SOON', label: 'Segera Habis (0–30 hari)' },
+  { value: 'EXPIRED',       label: 'Kedaluwarsa' },
+  { value: 'ACTIVE',        label: 'Aktif (>30 hari)' },
+  { value: 'NO_WARRANTY',   label: 'Tanpa Garansi' },
+];
+
+export const formatWarrantyDaysLeft = (
+  status?: string | null,
+  daysLeft?: number | null
+): string => {
+  if (!status || status === 'NO_WARRANTY' || daysLeft === null || daysLeft === undefined) {
+    return '';
+  }
+  if (status === 'EXPIRED') {
+    return `${Math.abs(daysLeft)} hari lalu`;
+  }
+  if (daysLeft === 0) {
+    return 'Berakhir hari ini';
+  }
+  return `${daysLeft} hari lagi`;
+};
+
+export const parseVendorContact = (
+  raw: unknown
+): { phone: string; email: string; legacyText: string } => {
+  if (!raw) return { phone: '', email: '', legacyText: '' };
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return { phone: '', email: '', legacyText: '' };
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return {
+          phone: parsed.phone ? String(parsed.phone).trim() : '',
+          email: parsed.email ? String(parsed.email).trim() : '',
+          legacyText: '',
+        };
+      }
+    } catch {
+      return { phone: '', email: '', legacyText: trimmed };
+    }
+    return { phone: '', email: '', legacyText: trimmed };
+  }
+  if (typeof raw === 'object' && !Array.isArray(raw)) {
+    const record = raw as Record<string, unknown>;
+    return {
+      phone: record.phone ? String(record.phone).trim() : '',
+      email: record.email ? String(record.email).trim() : '',
+      legacyText: '',
+    };
+  }
+  return { phone: '', email: '', legacyText: String(raw) };
+};
+
 export const ASSET_CONDITION_META: Record<
   string,
   { label: string; color: string; bg: string }
