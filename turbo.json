@@ -10,6 +10,10 @@
       "persistent": true
     },
     "lint": {},
+    "typecheck": {},
+    "test": {
+      "cache": false
+    },
     "clean": {
       "cache": false
     }
