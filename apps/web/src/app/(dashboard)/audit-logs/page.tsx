@@ -44,6 +44,7 @@ const ACTION_OPTIONS = [
   'MAINTENANCE_START',
   'MAINTENANCE_COMPLETE',
   'MAINTENANCE_CANCEL',
+  'EXPORT_REPORT',
 ];
 
 const RESOURCE_OPTIONS = [
@@ -57,6 +58,7 @@ const RESOURCE_OPTIONS = [
   { value: 'Vendor', label: 'Vendor' },
   { value: 'Asset', label: 'Asset' },
   { value: 'MaintenanceRecord', label: 'MaintenanceRecord' },
+  { value: 'Report', label: 'Report' },
 ];
 
 const ACTION_COLORS: Record<string, string> = {
@@ -65,6 +67,7 @@ const ACTION_COLORS: Record<string, string> = {
   MAINTENANCE_COMPLETE: 'green',
   UPDATE: 'blue',
   ASSIGN: 'cyan',
+  EXPORT_REPORT: 'cyan',
   RETURN: 'geekblue',
   TRANSFER: 'blue',
   UPLOAD_PHOTO: 'blue',

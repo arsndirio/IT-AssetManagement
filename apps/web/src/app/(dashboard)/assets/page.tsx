@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   Table, Button, Modal, Form, Input, InputNumber, Select, DatePicker,
   Space, Popconfirm, Tag, Upload, message, Timeline, Tabs, Dropdown,
@@ -10,7 +11,7 @@ import {
   PlusOutlined, EditOutlined, DeleteOutlined, SearchOutlined,
   UploadOutlined, PictureOutlined, UserAddOutlined, RollbackOutlined,
   ClockCircleOutlined, ToolOutlined, CheckCircleOutlined,
-  FileExcelOutlined, FilePdfOutlined, DownOutlined, ExportOutlined,
+  ExportOutlined,
   SwapOutlined, MoreOutlined, ReloadOutlined, CaretRightOutlined,
   WarningOutlined, QuestionCircleOutlined, StopOutlined,
   CloseCircleOutlined, UndoOutlined, MinusCircleOutlined
@@ -249,12 +250,9 @@ export default function AssetsPage() {
   const [limit, setLimit]                   = useState(10);
   const [statusFilter, setStatusFilter]     = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<string | undefined>(undefined);
+  const router = useRouter();
   const [sortBy, setSortBy]                 = useState<string>('createdAt');
   const [sortOrder, setSortOrder]           = useState<'asc' | 'desc'>('desc');
-
-  // ── Export state ──
-  const [exportingExcel, setExportingExcel] = useState(false);
-  const [exportingPdf, setExportingPdf]     = useState(false);
 
   // ── Forms ──
   const [form]              = Form.useForm();
@@ -492,52 +490,15 @@ export default function AssetsPage() {
     retireMutation.isPending ||
     cancelMaintMutation.isPending;
 
-  // ── Export ──
-  const prepareExportData = () => assets.map((item: any) => ({
-    'Asset Tag':    String(item.assetTag || '-'),
-    'Nama Aset':    String(item.model || '-'),
-    'Kategori':     String(item.category?.name || '-'),
-    'Merk':         String(item.brand?.name || '-'),
-    'Lokasi':       String(item.location?.name || '-'),
-    'Status':       String(STATUS_CONFIG[item.status]?.label ?? item.status),
-    'Dipinjam Oleh': String(item.status === 'ASSIGNED' && item.assignedTo?.user?.fullName ? item.assignedTo.user.fullName : '-'),
-    'Tanggal Beli': String(item.purchaseDate ? dayjs(item.purchaseDate).format('YYYY-MM-DD') : '-'),
-  }));
-
-  const handleExportExcel = async () => {
-    setExportingExcel(true);
-    try {
-      const XLSX = await import('xlsx');
-      const ws = XLSX.utils.json_to_sheet(prepareExportData());
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Assets');
-      XLSX.writeFile(wb, `Laporan_Aset_${dayjs().format('YYYY-MM-DD')}.xlsx`);
-      message.success('File Excel berhasil diunduh');
-    } catch { message.error('Gagal mengekspor file Excel'); }
-    finally { setExportingExcel(false); }
-  };
-
-  const handleExportPdf = async () => {
-    setExportingPdf(true);
-    try {
-      const { default: jsPDF }    = await import('jspdf');
-      const { default: autoTable } = await import('jspdf-autotable');
-      const doc = new jsPDF();
-      doc.setFontSize(16); doc.text('Laporan Inventaris Aset IT', 14, 20);
-      doc.setFontSize(10); doc.setTextColor(100);
-      doc.text(`Dicetak: ${dayjs().format('DD MMM YYYY, HH:mm')}`, 14, 28);
-      const data = prepareExportData();
-      autoTable(doc, {
-        head: [data.length > 0 ? Object.keys(data[0]) : []],
-        body: data.map((r: Record<string, string>) => Object.values(r)),
-        startY: 34, theme: 'striped',
-        styles: { fontSize: 8, cellPadding: 2 },
-        headStyles: { fillColor: [0, 156, 207] },
-      });
-      doc.save(`Laporan_Aset_${dayjs().format('YYYY-MM-DD')}.pdf`);
-      message.success('File PDF berhasil diunduh');
-    } catch (e) { console.error(e); message.error('Gagal mengekspor file PDF.'); }
-    finally { setExportingPdf(false); }
+  // ── Navigate to Server-Side Reports carrying active filters ──
+  const handleNavigateToReports = () => {
+    const params = new URLSearchParams();
+    const activeSearch = (searchText || debouncedSearch).trim();
+    if (activeSearch) params.set('search', activeSearch);
+    if (statusFilter) params.set('status', statusFilter);
+    if (categoryFilter) params.set('categoryId', categoryFilter);
+    const qs = params.toString();
+    router.push(qs ? `/reports?${qs}` : '/reports');
   };
 
   // ── Reset filters ──
@@ -1000,18 +961,9 @@ export default function AssetsPage() {
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <Dropdown
-            menu={{
-              items: [
-                { key: 'excel', label: 'Export Excel', icon: <FileExcelOutlined style={{ color: '#16a34a' }} />, onClick: handleExportExcel },
-                { key: 'pdf',   label: 'Export PDF',   icon: <FilePdfOutlined   style={{ color: '#dc2626' }} />, onClick: handleExportPdf },
-              ]
-            }}
-          >
-            <Button icon={<ExportOutlined />} loading={exportingExcel || exportingPdf}>
-              Export <DownOutlined />
-            </Button>
-          </Dropdown>
+          <Button icon={<ExportOutlined />} onClick={handleNavigateToReports}>
+            Export Laporan
+          </Button>
           <Button
             type="primary"
             icon={<PlusOutlined />}
