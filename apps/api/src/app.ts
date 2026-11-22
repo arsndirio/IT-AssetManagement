@@ -88,11 +88,5 @@ app.use((err: any, req: express.Request, res: express.Response, _next: express.N
   return sendError(res, 'INTERNAL_ERROR', 'Terjadi kesalahan pada server.', 500);
 });
 
-// Start server
-const PORT = env.PORT;
-app.listen(PORT, () => {
-  logger.info(`Server is running on port ${PORT}`);
-  logger.info(`Environment: ${env.NODE_ENV}`);
-});
-
+export { app };
 export default app;
