@@ -2,6 +2,8 @@ import { MaintenanceStatus, AssetStatus } from '@prisma/client';
 import prisma from '../prisma/client';
 import { AppError } from '../utils/app-error';
 import { assertTransition, buildHistoryMetadata, LifecycleAction } from '../domain/asset-lifecycle';
+import { AUDIT_ACTIONS, AUDIT_RESOURCE_TYPES } from '../domain/audit-actions';
+import { AuditContext, recordAudit } from './audit.service';
 
 export const getAll = async (query: any = {}) => {
   const { page = 1, limit = 10, search, status, startDate, endDate } = query;
@@ -81,7 +83,8 @@ export const startMaintenance = async (
   dto: { vendorId?: string; technician?: string; startDate?: string; notes: string },
   actor: string,
   actorRole: string = 'ADMIN',
-  action: Extract<LifecycleAction, 'maintenance/start' | 'portal/report-issue'> = 'maintenance/start'
+  action: Extract<LifecycleAction, 'maintenance/start' | 'portal/report-issue'> = 'maintenance/start',
+  auditCtx?: AuditContext
 ) => {
   // PERUBAHAN PERILAKU DISENGAJA (Fase 0B - "detach at start", diperluas Fase 1A via assertTransition):
   // Semua jalur masuk maintenance (AVAILABLE/ASSIGNED/DAMAGED untuk admin/IT_STAFF,
@@ -166,6 +169,30 @@ export const startMaintenance = async (
       },
     });
 
+    await recordAudit(tx, {
+      actorId: auditCtx?.actorId,
+      action: AUDIT_ACTIONS.MAINTENANCE_START,
+      resourceType: AUDIT_RESOURCE_TYPES.MAINTENANCE_RECORD,
+      resourceId: newMaintenanceRecord.id,
+      oldValues: {
+        assetId,
+        assetStatus: asset.status,
+        assignedToId: asset.assignedToId,
+      },
+      newValues: {
+        assetId,
+        assetStatus: transition.to,
+        maintenanceStatus: newMaintenanceRecord.status,
+        problemDesc: dto.notes,
+        vendorId: dto.vendorId || null,
+        technician: dto.technician || null,
+        ...(autoReturned ? { autoReturned: true } : {}),
+        sourceAction: action,
+      },
+      ip: auditCtx?.ip,
+      userAgent: auditCtx?.userAgent,
+    });
+
     return newMaintenanceRecord;
   });
 };
@@ -174,7 +201,8 @@ export const completeMaintenance = async (
   recordId: string,
   dto: { endDate: string; cost?: number | null; technician?: string; notes?: string },
   actor: string,
-  actorRole: string = 'ADMIN'
+  actorRole: string = 'ADMIN',
+  auditCtx?: AuditContext
 ) => {
   const completionDate = new Date(dto.endDate);
 
@@ -258,6 +286,28 @@ export const completeMaintenance = async (
       },
     });
 
+    await recordAudit(tx, {
+      actorId: auditCtx?.actorId,
+      action: AUDIT_ACTIONS.MAINTENANCE_COMPLETE,
+      resourceType: AUDIT_RESOURCE_TYPES.MAINTENANCE_RECORD,
+      resourceId: recordId,
+      oldValues: {
+        status: record.status,
+        assetId: record.assetId,
+        assetStatus: record.asset.status,
+      },
+      newValues: {
+        status: 'COMPLETED',
+        assetId: record.assetId,
+        assetStatus: transition.to,
+        cost: costValue,
+        technician: technicianValue,
+        actionTaken: dto.notes || null,
+      },
+      ip: auditCtx?.ip,
+      userAgent: auditCtx?.userAgent,
+    });
+
     return tx.maintenanceRecord.findUnique({ where: { id: recordId } });
   });
 };
@@ -266,7 +316,8 @@ export const cancelMaintenance = async (
   recordId: string,
   reason: string,
   actor: string,
-  actorRole: string
+  actorRole: string,
+  auditCtx?: AuditContext
 ) => {
   return prisma.$transaction(async (tx) => {
     const record = await tx.maintenanceRecord.findUnique({
@@ -331,17 +382,48 @@ export const cancelMaintenance = async (
       },
     });
 
+    await recordAudit(tx, {
+      actorId: auditCtx?.actorId,
+      action: AUDIT_ACTIONS.MAINTENANCE_CANCEL,
+      resourceType: AUDIT_RESOURCE_TYPES.MAINTENANCE_RECORD,
+      resourceId: recordId,
+      oldValues: {
+        status: record.status,
+        assetId: record.assetId,
+        assetStatus: record.asset.status,
+      },
+      newValues: {
+        status: 'CANCELLED',
+        assetId: record.assetId,
+        assetStatus: transition.to,
+        actionTaken: reason,
+      },
+      ip: auditCtx?.ip,
+      userAgent: auditCtx?.userAgent,
+    });
+
     return tx.maintenanceRecord.findUnique({ where: { id: recordId } });
   });
 };
 
-export const deleteMaintenance = async (id: string) => {
-  const record = await prisma.maintenanceRecord.findUnique({ where: { id } });
-  if (!record) throw new AppError(404, 'NOT_FOUND', 'Record not found');
-  if (record.status === 'IN_PROGRESS') {
-    throw new AppError(409, 'CONFLICT', 'Tidak dapat menghapus record maintenance yang masih IN_PROGRESS');
-  }
+export const deleteMaintenance = async (id: string, auditCtx?: AuditContext) => {
+  return prisma.$transaction(async (tx) => {
+    const record = await tx.maintenanceRecord.findUnique({ where: { id } });
+    if (!record) throw new AppError(404, 'NOT_FOUND', 'Record not found');
+    if (record.status === 'IN_PROGRESS') {
+      throw new AppError(409, 'CONFLICT', 'Tidak dapat menghapus record maintenance yang masih IN_PROGRESS');
+    }
 
-  await prisma.maintenanceRecord.delete({ where: { id } });
-  return { success: true };
+    await tx.maintenanceRecord.delete({ where: { id } });
+    await recordAudit(tx, {
+      actorId: auditCtx?.actorId,
+      action: AUDIT_ACTIONS.DELETE,
+      resourceType: AUDIT_RESOURCE_TYPES.MAINTENANCE_RECORD,
+      resourceId: id,
+      oldValues: record,
+      ip: auditCtx?.ip,
+      userAgent: auditCtx?.userAgent,
+    });
+    return { success: true };
+  });
 };

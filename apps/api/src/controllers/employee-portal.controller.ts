@@ -4,6 +4,7 @@ import { sendSuccess } from '../utils/response';
 import { asyncHandler } from '../utils/async-handler';
 import { AppError } from '../utils/app-error';
 import * as maintenanceService from '../services/maintenance.service';
+import { getAuditContext } from '../services/audit.service';
 
 export const getMyAssets = asyncHandler(async (req: Request, res: Response) => {
   const user = (req as any).user;
@@ -73,7 +74,8 @@ export const reportIssue = asyncHandler(async (req: Request, res: Response) => {
     { notes: description },
     user.userId,
     actorRole,
-    action
+    action,
+    getAuditContext(req)
   );
   const updatedAsset = await prisma.asset.findUnique({ where: { id: assetId } });
 

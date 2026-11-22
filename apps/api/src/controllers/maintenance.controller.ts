@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import * as maintenanceService from '../services/maintenance.service';
 import { sendSuccess } from '../utils/response';
 import { asyncHandler } from '../utils/async-handler';
+import { getAuditContext } from '../services/audit.service';
 
 export const getAll = asyncHandler(async (req: Request, res: Response) => {
   const result = await maintenanceService.getAll(req.query);
@@ -17,7 +18,13 @@ export const completeMaintenance = asyncHandler(async (req: Request, res: Respon
   const user = req.user;
   const actor = user?.userId || user?.email || 'SYSTEM';
   const actorRole = user?.roleName || '';
-  const data = await maintenanceService.completeMaintenance(req.params.id, req.body, actor, actorRole);
+  const data = await maintenanceService.completeMaintenance(
+    req.params.id,
+    req.body,
+    actor,
+    actorRole,
+    getAuditContext(req)
+  );
   return sendSuccess(res, data, 'Maintenance completed successfully');
 });
 
@@ -25,11 +32,17 @@ export const cancelMaintenance = asyncHandler(async (req: Request, res: Response
   const user = req.user;
   const actor = user?.userId || user?.email || 'SYSTEM';
   const actorRole = user?.roleName || '';
-  const data = await maintenanceService.cancelMaintenance(req.params.id, req.body.reason, actor, actorRole);
+  const data = await maintenanceService.cancelMaintenance(
+    req.params.id,
+    req.body.reason,
+    actor,
+    actorRole,
+    getAuditContext(req)
+  );
   return sendSuccess(res, data, 'Maintenance cancelled successfully');
 });
 
 export const remove = asyncHandler(async (req: Request, res: Response) => {
-  await maintenanceService.deleteMaintenance(req.params.id);
+  await maintenanceService.deleteMaintenance(req.params.id, getAuditContext(req));
   return sendSuccess(res, null, 'Maintenance record deleted successfully');
 });

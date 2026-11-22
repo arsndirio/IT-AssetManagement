@@ -3,6 +3,7 @@ import { sendSuccess } from '../utils/response';
 import { asyncHandler } from '../utils/async-handler';
 import { AppError } from '../utils/app-error';
 import * as assetService from '../services/asset.service';
+import { getAuditContext } from '../services/audit.service';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
@@ -45,17 +46,17 @@ export const getById = asyncHandler(async (req: Request, res: Response) => {
 
 export const create = asyncHandler(async (req: Request, res: Response) => {
   const createdBy = (req as any).user?.userId || 'SYSTEM';
-  const data = await assetService.create(req.body, createdBy);
+  const data = await assetService.create(req.body, createdBy, getAuditContext(req));
   return sendSuccess(res, data, 'Asset created successfully', undefined, 201);
 });
 
 export const update = asyncHandler(async (req: Request, res: Response) => {
-  const data = await assetService.update(req.params.id, req.body);
+  const data = await assetService.update(req.params.id, req.body, getAuditContext(req));
   return sendSuccess(res, data, 'Asset updated successfully');
 });
 
 export const remove = asyncHandler(async (req: Request, res: Response) => {
-  await assetService.remove(req.params.id);
+  await assetService.remove(req.params.id, getAuditContext(req));
   return sendSuccess(res, null, 'Asset deleted successfully');
 });
 
@@ -64,35 +65,59 @@ export const uploadPhoto = asyncHandler(async (req: Request, res: Response) => {
     throw new AppError(400, 'BAD_REQUEST', 'No photo uploaded');
   }
   const photoUrl = `/uploads/assets/${req.file.filename}`;
-  const data = await assetService.updatePhoto(req.params.id, photoUrl);
+  const data = await assetService.updatePhoto(req.params.id, photoUrl, getAuditContext(req));
   return sendSuccess(res, data, 'Photo uploaded successfully');
 });
 
 export const markDamagedHandler = asyncHandler(async (req: Request, res: Response) => {
   const actor = req.user?.userId || 'SYSTEM';
   const actorRole = req.user?.roleName || '';
-  const data = await assetService.markDamaged(req.params.id, req.body.reason, actor, actorRole);
+  const data = await assetService.markDamaged(
+    req.params.id,
+    req.body.reason,
+    actor,
+    actorRole,
+    getAuditContext(req)
+  );
   return sendSuccess(res, data, 'Asset marked as damaged');
 });
 
 export const markLostHandler = asyncHandler(async (req: Request, res: Response) => {
   const actor = req.user?.userId || 'SYSTEM';
   const actorRole = req.user?.roleName || '';
-  const data = await assetService.markLost(req.params.id, req.body.reason, actor, actorRole);
+  const data = await assetService.markLost(
+    req.params.id,
+    req.body.reason,
+    actor,
+    actorRole,
+    getAuditContext(req)
+  );
   return sendSuccess(res, data, 'Asset marked as lost');
 });
 
 export const restoreAssetHandler = asyncHandler(async (req: Request, res: Response) => {
   const actor = req.user?.userId || 'SYSTEM';
   const actorRole = req.user?.roleName || '';
-  const data = await assetService.restoreAsset(req.params.id, req.body.reason, actor, actorRole);
+  const data = await assetService.restoreAsset(
+    req.params.id,
+    req.body.reason,
+    actor,
+    actorRole,
+    getAuditContext(req)
+  );
   return sendSuccess(res, data, 'Asset restored to available');
 });
 
 export const retireAssetHandler = asyncHandler(async (req: Request, res: Response) => {
   const actor = req.user?.userId || 'SYSTEM';
   const actorRole = req.user?.roleName || '';
-  const data = await assetService.retireAsset(req.params.id, req.body.reason, actor, actorRole);
+  const data = await assetService.retireAsset(
+    req.params.id,
+    req.body.reason,
+    actor,
+    actorRole,
+    getAuditContext(req)
+  );
   return sendSuccess(res, data, 'Asset retired successfully');
 });
 
@@ -100,7 +125,14 @@ export const assignAssetHandler = asyncHandler(async (req: Request, res: Respons
   const assignedBy = req.user?.userId || 'SYSTEM';
   const actorRole = req.user?.roleName || '';
   const { employeeId, notes } = req.body;
-  const data = await assetService.assignAsset(req.params.id, employeeId, assignedBy, notes, actorRole);
+  const data = await assetService.assignAsset(
+    req.params.id,
+    employeeId,
+    assignedBy,
+    notes,
+    actorRole,
+    getAuditContext(req)
+  );
   return sendSuccess(res, data, 'Asset assigned successfully');
 });
 
@@ -108,14 +140,26 @@ export const returnAssetHandler = asyncHandler(async (req: Request, res: Respons
   const actorId = req.user?.userId || 'SYSTEM';
   const actorRole = req.user?.roleName || '';
   const { notes } = req.body;
-  const data = await assetService.returnAsset(req.params.id, notes, actorId, actorRole);
+  const data = await assetService.returnAsset(
+    req.params.id,
+    notes,
+    actorId,
+    actorRole,
+    getAuditContext(req)
+  );
   return sendSuccess(res, data, 'Asset returned successfully');
 });
 
 export const startMaintenance = asyncHandler(async (req: Request, res: Response) => {
   const actorId = req.user?.userId || 'SYSTEM';
   const actorRole = req.user?.roleName || '';
-  const data = await assetService.startMaintenance(req.params.id, req.body, actorId, actorRole);
+  const data = await assetService.startMaintenance(
+    req.params.id,
+    req.body,
+    actorId,
+    actorRole,
+    getAuditContext(req)
+  );
   return sendSuccess(res, data, 'Asset maintenance started successfully');
 });
 
@@ -123,7 +167,13 @@ export const completeMaintenance = asyncHandler(async (req: Request, res: Respon
   const assetId = req.params.id;
   const actor = req.user?.userId || 'SYSTEM';
   const actorRole = req.user?.roleName || '';
-  const result = await assetService.completeMaintenance(assetId, req.body, actor, actorRole);
+  const result = await assetService.completeMaintenance(
+    assetId,
+    req.body,
+    actor,
+    actorRole,
+    getAuditContext(req)
+  );
   return sendSuccess(res, result, 'Asset maintenance completed successfully');
 });
 
@@ -135,7 +185,8 @@ export const transferAssetHandler = asyncHandler(async (req: Request, res: Respo
     req.params.id,
     { toEmployeeId, toLocationId, reason },
     actorId,
-    actorRole
+    actorRole,
+    getAuditContext(req)
   );
   return sendSuccess(res, data, 'Asset transferred successfully');
 });

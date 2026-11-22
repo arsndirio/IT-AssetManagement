@@ -8,6 +8,8 @@ import {
   buildHistoryMetadata,
   LifecycleAction,
 } from '../domain/asset-lifecycle';
+import { AUDIT_ACTIONS, AUDIT_RESOURCE_TYPES, AuditAction } from '../domain/audit-actions';
+import { AuditContext, diffChanges, recordAudit } from './audit.service';
 
 export const getAll = async (query: any = {}) => {
   const page = Number(query.page) || 1;
@@ -167,38 +169,52 @@ export const getById = async (id: string) => {
   };
 };
 
-export const create = async (data: any, createdBy: string) => {
+export const create = async (data: any, createdBy: string, auditCtx?: AuditContext) => {
   // Check unique
   const existing = await prisma.asset.findFirst({
     where: { OR: [{ serialNumber: data.serialNumber }, { assetTag: data.assetTag }] }
   });
   if (existing) throw new AppError(409, 'CONFLICT', 'Serial number or Asset tag already exists');
 
-  return prisma.asset.create({
-    data: {
-      model: data.name,
-      serialNumber: data.serialNumber,
-      assetTag: data.assetTag,
-      status: AssetStatus.AVAILABLE,
-      condition: data.condition as AssetCondition,
-      categoryId: data.categoryId,
-      brandId: data.brandId,
-      locationId: data.locationId,
-      vendorId: data.vendorId,
-      purchaseDate: data.purchaseDate ? new Date(data.purchaseDate) : null,
-      warrantyExpiry: data.warrantyExpiry ? new Date(data.warrantyExpiry) : null,
-      purchasePrice: data.purchaseCost,
-      specifications:
-        data.specifications && Object.keys(data.specifications).length > 0
-          ? data.specifications
-          : Prisma.DbNull,
-      notes: data.notes ?? null,
-      createdBy: createdBy
-    }
+  return prisma.$transaction(async (tx) => {
+    const created = await tx.asset.create({
+      data: {
+        model: data.name,
+        serialNumber: data.serialNumber,
+        assetTag: data.assetTag,
+        status: AssetStatus.AVAILABLE,
+        condition: data.condition as AssetCondition,
+        categoryId: data.categoryId,
+        brandId: data.brandId,
+        locationId: data.locationId,
+        vendorId: data.vendorId,
+        purchaseDate: data.purchaseDate ? new Date(data.purchaseDate) : null,
+        warrantyExpiry: data.warrantyExpiry ? new Date(data.warrantyExpiry) : null,
+        purchasePrice: data.purchaseCost,
+        specifications:
+          data.specifications && Object.keys(data.specifications).length > 0
+            ? data.specifications
+            : Prisma.DbNull,
+        notes: data.notes ?? null,
+        createdBy: createdBy
+      }
+    });
+
+    await recordAudit(tx, {
+      actorId: auditCtx?.actorId,
+      action: AUDIT_ACTIONS.CREATE,
+      resourceType: AUDIT_RESOURCE_TYPES.ASSET,
+      resourceId: created.id,
+      newValues: created,
+      ip: auditCtx?.ip,
+      userAgent: auditCtx?.userAgent,
+    });
+
+    return created;
   });
 };
 
-export const update = async (id: string, data: any) => {
+export const update = async (id: string, data: any, auditCtx?: AuditContext) => {
   return prisma.$transaction(async (tx) => {
     const asset = await tx.asset.findFirst({ where: { id, deletedAt: null } });
     if (!asset) throw new AppError(404, 'NOT_FOUND', 'Asset not found');
@@ -248,19 +264,58 @@ export const update = async (id: string, data: any) => {
       throw new AppError(404, 'NOT_FOUND', 'Asset not found');
     }
 
-    return tx.asset.findFirst({ where: { id, deletedAt: null } });
+    const updatedAsset = await tx.asset.findFirst({ where: { id, deletedAt: null } });
+    if (!updatedAsset) {
+      throw new AppError(404, 'NOT_FOUND', 'Asset not found');
+    }
+
+    const { oldValues, newValues } = diffChanges(asset, updatedAsset);
+    await recordAudit(tx, {
+      actorId: auditCtx?.actorId,
+      action: AUDIT_ACTIONS.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPES.ASSET,
+      resourceId: id,
+      oldValues,
+      newValues,
+      ip: auditCtx?.ip,
+      userAgent: auditCtx?.userAgent,
+    });
+
+    return updatedAsset;
   });
 };
 
-export const updatePhoto = async (id: string, photoUrl: string) => {
-  const updated = await prisma.asset.updateMany({
-    where: { id, deletedAt: null },
-    data: { photoUrl },
+export const updatePhoto = async (id: string, photoUrl: string, auditCtx?: AuditContext) => {
+  return prisma.$transaction(async (tx) => {
+    const before = await tx.asset.findFirst({
+      where: { id, deletedAt: null },
+      select: { id: true, photoUrl: true },
+    });
+    if (!before) {
+      throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
+    }
+
+    const updated = await tx.asset.updateMany({
+      where: { id, deletedAt: null },
+      data: { photoUrl },
+    });
+    if (updated.count === 0) {
+      throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
+    }
+
+    await recordAudit(tx, {
+      actorId: auditCtx?.actorId,
+      action: AUDIT_ACTIONS.UPLOAD_PHOTO,
+      resourceType: AUDIT_RESOURCE_TYPES.ASSET,
+      resourceId: id,
+      oldValues: { photoUrl: before.photoUrl },
+      newValues: { photoUrl },
+      ip: auditCtx?.ip,
+      userAgent: auditCtx?.userAgent,
+    });
+
+    return tx.asset.findFirst({ where: { id, deletedAt: null } });
   });
-  if (updated.count === 0) {
-    throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
-  }
-  return prisma.asset.findFirst({ where: { id, deletedAt: null } });
 };
 
 type ReasonLifecycleAction = Extract<
@@ -286,12 +341,20 @@ const buildReasonDescription = (
   }
 };
 
+const LIFECYCLE_AUDIT_ACTION: Record<ReasonLifecycleAction, AuditAction> = {
+  'mark-damaged': AUDIT_ACTIONS.MARK_DAMAGED,
+  'mark-lost': AUDIT_ACTIONS.MARK_LOST,
+  restore: AUDIT_ACTIONS.RESTORE,
+  retire: AUDIT_ACTIONS.RETIRE,
+};
+
 const executeReasonLifecycleAction = async (
   assetId: string,
   action: ReasonLifecycleAction,
   reason: string,
   actor: string,
-  actorRole: string
+  actorRole: string,
+  auditCtx?: AuditContext
 ) => {
   return prisma.$transaction(async (tx) => {
     const asset = await tx.asset.findUnique({ where: { id: assetId } });
@@ -361,6 +424,25 @@ const executeReasonLifecycleAction = async (
       },
     });
 
+    await recordAudit(tx, {
+      actorId: auditCtx?.actorId,
+      action: LIFECYCLE_AUDIT_ACTION[action],
+      resourceType: AUDIT_RESOURCE_TYPES.ASSET,
+      resourceId: assetId,
+      oldValues: {
+        status: asset.status,
+        assignedToId: asset.assignedToId,
+      },
+      newValues: {
+        status: transition.to,
+        assignedToId: null,
+        reason,
+        ...(autoReturned ? { autoReturned: true } : {}),
+      },
+      ip: auditCtx?.ip,
+      userAgent: auditCtx?.userAgent,
+    });
+
     return tx.asset.findUnique({
       where: { id: assetId },
       include: {
@@ -376,31 +458,35 @@ export const markDamaged = async (
   assetId: string,
   reason: string,
   actor: string,
-  actorRole: string
-) => executeReasonLifecycleAction(assetId, 'mark-damaged', reason, actor, actorRole);
+  actorRole: string,
+  auditCtx?: AuditContext
+) => executeReasonLifecycleAction(assetId, 'mark-damaged', reason, actor, actorRole, auditCtx);
 
 export const markLost = async (
   assetId: string,
   reason: string,
   actor: string,
-  actorRole: string
-) => executeReasonLifecycleAction(assetId, 'mark-lost', reason, actor, actorRole);
+  actorRole: string,
+  auditCtx?: AuditContext
+) => executeReasonLifecycleAction(assetId, 'mark-lost', reason, actor, actorRole, auditCtx);
 
 export const restoreAsset = async (
   assetId: string,
   reason: string,
   actor: string,
-  actorRole: string
-) => executeReasonLifecycleAction(assetId, 'restore', reason, actor, actorRole);
+  actorRole: string,
+  auditCtx?: AuditContext
+) => executeReasonLifecycleAction(assetId, 'restore', reason, actor, actorRole, auditCtx);
 
 export const retireAsset = async (
   assetId: string,
   reason: string,
   actor: string,
-  actorRole: string
-) => executeReasonLifecycleAction(assetId, 'retire', reason, actor, actorRole);
+  actorRole: string,
+  auditCtx?: AuditContext
+) => executeReasonLifecycleAction(assetId, 'retire', reason, actor, actorRole, auditCtx);
 
-export const remove = async (id: string) => {
+export const remove = async (id: string, auditCtx?: AuditContext) => {
   return prisma.$transaction(async (tx) => {
     const asset = await tx.asset.findUnique({ where: { id } });
     if (!asset || asset.deletedAt !== null) {
@@ -410,14 +496,26 @@ export const remove = async (id: string) => {
       throw new AppError(409, 'CONFLICT', 'Tidak dapat menghapus aset yang sedang dipinjam atau dalam perbaikan.');
     }
 
+    const deletedAt = new Date();
     const updateResult = await tx.asset.updateMany({
       where: { id, deletedAt: null, status: 'AVAILABLE' },
-      data: { deletedAt: new Date() },
+      data: { deletedAt },
     });
 
     if (updateResult.count === 0) {
       throw new AppError(409, 'CONFLICT', 'Status aset berubah sebelum berhasil dihapus.');
     }
+
+    await recordAudit(tx, {
+      actorId: auditCtx?.actorId,
+      action: AUDIT_ACTIONS.DELETE,
+      resourceType: AUDIT_RESOURCE_TYPES.ASSET,
+      resourceId: id,
+      oldValues: asset,
+      newValues: { deletedAt },
+      ip: auditCtx?.ip,
+      userAgent: auditCtx?.userAgent,
+    });
 
     return true;
   });
@@ -428,7 +526,8 @@ export const assignAsset = async (
   employeeId: string,
   assignedBy: string,
   notes?: string,
-  actorRole: string = 'ADMIN'
+  actorRole: string = 'ADMIN',
+  auditCtx?: AuditContext
 ) => {
   const employee = await prisma.employee.findUnique({ where: { id: employeeId } });
   if (!employee) throw new AppError(404, 'NOT_FOUND', 'Employee not found');
@@ -489,6 +588,24 @@ export const assignAsset = async (
       }
     });
 
+    await recordAudit(tx, {
+      actorId: auditCtx?.actorId,
+      action: AUDIT_ACTIONS.ASSIGN,
+      resourceType: AUDIT_RESOURCE_TYPES.ASSET,
+      resourceId: assetId,
+      oldValues: {
+        status: asset.status,
+        assignedToId: null,
+      },
+      newValues: {
+        status: transition.to,
+        assignedToId: employeeId,
+        ...(notes ? { notes } : {}),
+      },
+      ip: auditCtx?.ip,
+      userAgent: auditCtx?.userAgent,
+    });
+
     const updatedAsset = await tx.asset.findUnique({
       where: { id: assetId },
       include: {
@@ -506,7 +623,8 @@ export const returnAsset = async (
   assetId: string,
   notes?: string,
   actorId: string = 'SYSTEM',
-  actorRole: string = 'ADMIN'
+  actorRole: string = 'ADMIN',
+  auditCtx?: AuditContext
 ) => {
   return prisma.$transaction(async (tx) => {
     const asset = await tx.asset.findUnique({ where: { id: assetId } });
@@ -557,6 +675,24 @@ export const returnAsset = async (
       }
     });
 
+    await recordAudit(tx, {
+      actorId: auditCtx?.actorId,
+      action: AUDIT_ACTIONS.RETURN,
+      resourceType: AUDIT_RESOURCE_TYPES.ASSET,
+      resourceId: assetId,
+      oldValues: {
+        status: asset.status,
+        assignedToId: asset.assignedToId,
+      },
+      newValues: {
+        status: transition.to,
+        assignedToId: null,
+        ...(notes ? { notes } : {}),
+      },
+      ip: auditCtx?.ip,
+      userAgent: auditCtx?.userAgent,
+    });
+
     const updatedAsset = await tx.asset.findUnique({ where: { id: assetId } });
     return updatedAsset;
   });
@@ -566,16 +702,25 @@ export const startMaintenance = async (
   assetId: string,
   data: any,
   createdBy: string,
-  actorRole: string = 'ADMIN'
+  actorRole: string = 'ADMIN',
+  auditCtx?: AuditContext
 ) => {
-  return maintenanceService.startMaintenance(assetId, data, createdBy, actorRole, 'maintenance/start');
+  return maintenanceService.startMaintenance(
+    assetId,
+    data,
+    createdBy,
+    actorRole,
+    'maintenance/start',
+    auditCtx
+  );
 };
 
 export const completeMaintenance = async (
   assetId: string,
   data: any,
   actor: string = 'SYSTEM',
-  actorRole: string = 'ADMIN'
+  actorRole: string = 'ADMIN',
+  auditCtx?: AuditContext
 ) => {
   const asset = await prisma.asset.findUnique({ where: { id: assetId } });
   if (!asset || asset.deletedAt !== null) {
@@ -592,7 +737,13 @@ export const completeMaintenance = async (
     throw new AppError(404, 'NOT_FOUND', 'Tidak ada record maintenance yang sedang berjalan');
   }
 
-  await maintenanceService.completeMaintenance(activeMaintenance.id, data, actor, actorRole);
+  await maintenanceService.completeMaintenance(
+    activeMaintenance.id,
+    data,
+    actor,
+    actorRole,
+    auditCtx
+  );
   return prisma.asset.findUnique({ where: { id: assetId } });
 };
 
@@ -606,7 +757,8 @@ export const transferAsset = async (
   assetId: string,
   dto: TransferAssetDto,
   actorId: string,
-  actorRole: string = 'ADMIN'
+  actorRole: string = 'ADMIN',
+  auditCtx?: AuditContext
 ) => {
   return prisma.$transaction(async (tx) => {
     const asset = await tx.asset.findUnique({ where: { id: assetId } });
@@ -742,6 +894,24 @@ export const transferAsset = async (
         reason: dto.reason,
         transferredBy: actorId,
       },
+    });
+
+    await recordAudit(tx, {
+      actorId: auditCtx?.actorId,
+      action: AUDIT_ACTIONS.TRANSFER,
+      resourceType: AUDIT_RESOURCE_TYPES.ASSET,
+      resourceId: assetId,
+      oldValues: {
+        assignedToId: oldEmployeeId,
+        locationId: oldLocationId,
+      },
+      newValues: {
+        assignedToId: nextEmployeeId,
+        locationId: nextLocationId,
+        reason: dto.reason,
+      },
+      ip: auditCtx?.ip,
+      userAgent: auditCtx?.userAgent,
     });
 
     return tx.asset.findUnique({
