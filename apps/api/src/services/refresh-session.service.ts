@@ -186,11 +186,16 @@ export const rotateSession = async (
 };
 
 /**
- * Cabut satu refresh session secara idempoten (untuk logout).
+ * Cabut satu refresh session secara idempoten (untuk logout) dan kembalikan userId pemilik session bila ditemukan.
  */
-export const revokeByToken = async (rawToken: string): Promise<void> => {
-  if (!rawToken) return;
+export const revokeByToken = async (rawToken: string): Promise<string | null> => {
+  if (!rawToken) return null;
   const tokenHash = hashRefreshToken(rawToken);
+  const existing = await prisma.refreshSession.findUnique({
+    where: { tokenHash },
+    select: { userId: true },
+  });
+
   await prisma.refreshSession.updateMany({
     where: {
       tokenHash,
@@ -200,4 +205,6 @@ export const revokeByToken = async (rawToken: string): Promise<void> => {
       revokedAt: new Date(),
     },
   });
+
+  return existing?.userId ?? null;
 };

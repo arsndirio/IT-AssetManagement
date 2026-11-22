@@ -2,6 +2,9 @@ import prisma from '../prisma/client';
 import { comparePassword } from '../utils/password';
 import { generateAccessToken } from '../utils/jwt';
 import { AppError } from '../utils/app-error';
+import logger from '../utils/logger';
+import { AUDIT_ACTIONS, AUDIT_RESOURCE_TYPES } from '../domain/audit-actions';
+import { AuditContext, recordAudit } from './audit.service';
 import {
   createSession,
   rotateSession,
@@ -9,11 +12,26 @@ import {
   SessionClientMeta,
 } from './refresh-session.service';
 
+const recordAuthAuditBestEffort = (
+  entry: Parameters<typeof recordAudit>[1]
+): void => {
+  void recordAudit(prisma, entry).catch((err: any) => {
+    logger.warn('Failed to write auth audit log', {
+      action: entry.action,
+      error: err?.message,
+    });
+  });
+};
+
 export const login = async (
   email: string,
   password: string,
-  meta: SessionClientMeta = {}
+  meta: SessionClientMeta = {},
+  auditCtx?: AuditContext
 ) => {
+  const ip = auditCtx?.ip ?? meta.ipAddress;
+  const userAgent = auditCtx?.userAgent ?? meta.userAgent;
+
   // 1. Cari user berdasarkan email, sertakan data role
   const user = await prisma.user.findUnique({
     where: { email },
@@ -21,16 +39,42 @@ export const login = async (
   });
 
   if (!user) {
+    recordAuthAuditBestEffort({
+      actorId: null,
+      action: AUDIT_ACTIONS.LOGIN_FAILED,
+      resourceType: AUDIT_RESOURCE_TYPES.AUTH,
+      newValues: { email, reason: 'invalid_credentials' },
+      ip,
+      userAgent,
+    });
     throw new AppError(401, 'AUTH_ERROR', 'Invalid email or password');
   }
 
   if (!user.isActive) {
+    recordAuthAuditBestEffort({
+      actorId: user.id,
+      action: AUDIT_ACTIONS.LOGIN_FAILED,
+      resourceType: AUDIT_RESOURCE_TYPES.AUTH,
+      resourceId: user.id,
+      newValues: { email, reason: 'inactive_user' },
+      ip,
+      userAgent,
+    });
     throw new AppError(401, 'AUTH_ERROR', 'Account is deactivated');
   }
 
   // 2. Cek password
   const isPasswordValid = await comparePassword(password, user.password);
   if (!isPasswordValid) {
+    recordAuthAuditBestEffort({
+      actorId: user.id,
+      action: AUDIT_ACTIONS.LOGIN_FAILED,
+      resourceType: AUDIT_RESOURCE_TYPES.AUTH,
+      resourceId: user.id,
+      newValues: { email, reason: 'invalid_credentials' },
+      ip,
+      userAgent,
+    });
     throw new AppError(401, 'AUTH_ERROR', 'Invalid email or password');
   }
 
@@ -51,8 +95,18 @@ export const login = async (
   const accessToken = generateAccessToken(tokenPayload);
   const { rawToken: refreshToken } = await createSession({
     userId: user.id,
-    userAgent: meta.userAgent,
-    ipAddress: meta.ipAddress,
+    userAgent,
+    ipAddress: ip,
+  });
+
+  recordAuthAuditBestEffort({
+    actorId: user.id,
+    action: AUDIT_ACTIONS.LOGIN,
+    resourceType: AUDIT_RESOURCE_TYPES.AUTH,
+    resourceId: user.id,
+    newValues: { email: user.email, role: user.role.name },
+    ip,
+    userAgent,
   });
 
   // 5. Return data (tanpa password)
@@ -95,9 +149,26 @@ export const refreshAuth = async (
   };
 };
 
-export const logoutAuth = async (rawRefreshToken?: string) => {
-  if (!rawRefreshToken) return;
-  await revokeByToken(rawRefreshToken);
+export const logoutAuth = async (
+  rawRefreshToken?: string,
+  auditCtx?: AuditContext
+) => {
+  let actorId = auditCtx?.actorId ?? null;
+  if (rawRefreshToken) {
+    const tokenUserId = await revokeByToken(rawRefreshToken);
+    if (!actorId && tokenUserId) {
+      actorId = tokenUserId;
+    }
+  }
+
+  recordAuthAuditBestEffort({
+    actorId,
+    action: AUDIT_ACTIONS.LOGOUT,
+    resourceType: AUDIT_RESOURCE_TYPES.AUTH,
+    resourceId: actorId,
+    ip: auditCtx?.ip,
+    userAgent: auditCtx?.userAgent,
+  });
 };
 
 export const getProfile = async (userId: string) => {

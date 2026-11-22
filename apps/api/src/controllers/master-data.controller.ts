@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { sendSuccess } from '../utils/response';
 import { asyncHandler } from '../utils/async-handler';
 import * as masterDataService from '../services/master-data.service';
+import { AuditContext, getAuditContext } from '../services/audit.service';
 
 const getAll = (serviceFn: () => Promise<any>) =>
   asyncHandler(async (_req: Request, res: Response) => {
@@ -9,21 +10,21 @@ const getAll = (serviceFn: () => Promise<any>) =>
     return sendSuccess(res, data);
   });
 
-const create = (serviceFn: (data: any) => Promise<any>) =>
+const create = (serviceFn: (data: any, auditCtx?: AuditContext) => Promise<any>) =>
   asyncHandler(async (req: Request, res: Response) => {
-    const result = await serviceFn(req.body);
+    const result = await serviceFn(req.body, getAuditContext(req));
     return sendSuccess(res, result, 'Data created successfully', undefined, 201);
   });
 
-const update = (serviceFn: (id: string, data: any) => Promise<any>) =>
+const update = (serviceFn: (id: string, data: any, auditCtx?: AuditContext) => Promise<any>) =>
   asyncHandler(async (req: Request, res: Response) => {
-    const result = await serviceFn(req.params.id, req.body);
+    const result = await serviceFn(req.params.id, req.body, getAuditContext(req));
     return sendSuccess(res, result, 'Data updated successfully');
   });
 
-const remove = (serviceFn: (id: string) => Promise<any>) =>
+const remove = (serviceFn: (id: string, auditCtx?: AuditContext) => Promise<any>) =>
   asyncHandler(async (req: Request, res: Response) => {
-    await serviceFn(req.params.id);
+    await serviceFn(req.params.id, getAuditContext(req));
     return sendSuccess(res, null, 'Data deleted successfully');
   });
 

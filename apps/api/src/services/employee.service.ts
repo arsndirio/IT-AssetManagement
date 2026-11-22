@@ -2,6 +2,8 @@ import prisma from '../prisma/client';
 import * as bcrypt from 'bcrypt';
 import { randomInt } from 'node:crypto';
 import { AppError } from '../utils/app-error';
+import { AUDIT_ACTIONS, AUDIT_RESOURCE_TYPES } from '../domain/audit-actions';
+import { AuditContext, diffChanges, recordAudit } from './audit.service';
 
 const safeEmployeeUserSelect = {
   id: true,
@@ -49,7 +51,7 @@ export const getAllEmployees = async () => {
   });
 };
 
-export const createEmployee = async (data: any) => {
+export const createEmployee = async (data: any, auditCtx?: AuditContext) => {
   // Check unique constraints
   const existingUser = await prisma.user.findUnique({ where: { email: data.email } });
   if (existingUser) throw new AppError(409, 'CONFLICT', 'Email already exists');
@@ -75,7 +77,7 @@ export const createEmployee = async (data: any) => {
       }
     });
 
-    return tx.employee.create({
+    const createdEmployee = await tx.employee.create({
       data: {
         userId: newUser.id,
         employeeCode: data.employeeCode,
@@ -88,6 +90,18 @@ export const createEmployee = async (data: any) => {
         department: true,
       }
     });
+
+    await recordAudit(tx, {
+      actorId: auditCtx?.actorId,
+      action: AUDIT_ACTIONS.CREATE,
+      resourceType: AUDIT_RESOURCE_TYPES.EMPLOYEE,
+      resourceId: createdEmployee.id,
+      newValues: { ...createdEmployee, generatedPassword },
+      ip: auditCtx?.ip,
+      userAgent: auditCtx?.userAgent,
+    });
+
+    return createdEmployee;
   });
 
   return {
@@ -96,7 +110,18 @@ export const createEmployee = async (data: any) => {
   };
 };
 
-export const updateEmployee = async (id: string, data: any) => {
+const toEmployeeAuditSnapshot = (emp: any) => ({
+  id: emp.id,
+  userId: emp.userId,
+  email: emp.user?.email ?? null,
+  fullName: emp.user?.fullName ?? null,
+  employeeCode: emp.employeeCode,
+  departmentId: emp.departmentId,
+  position: emp.position ?? null,
+  phone: emp.phone ?? null,
+});
+
+export const updateEmployee = async (id: string, data: any, auditCtx?: AuditContext) => {
   const employee = await prisma.employee.findUnique({ 
     where: { id },
     include: { user: { select: safeEmployeeUserSelect } }
@@ -115,6 +140,8 @@ export const updateEmployee = async (id: string, data: any) => {
     if (existingEmp) throw new AppError(409, 'CONFLICT', 'Employee Code / NIK already exists');
   }
 
+  const beforeSnapshot = toEmployeeAuditSnapshot(employee);
+
   return prisma.$transaction(async (tx) => {
     if (data.email || data.fullName) {
       await tx.user.update({
@@ -126,7 +153,7 @@ export const updateEmployee = async (id: string, data: any) => {
       });
     }
 
-    return tx.employee.update({
+    const updatedEmployee = await tx.employee.update({
       where: { id },
       data: {
         employeeCode: data.employeeCode,
@@ -139,12 +166,32 @@ export const updateEmployee = async (id: string, data: any) => {
         department: true,
       }
     });
+
+    const { oldValues, newValues } = diffChanges(
+      beforeSnapshot,
+      toEmployeeAuditSnapshot(updatedEmployee)
+    );
+    await recordAudit(tx, {
+      actorId: auditCtx?.actorId,
+      action: AUDIT_ACTIONS.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPES.EMPLOYEE,
+      resourceId: id,
+      oldValues,
+      newValues,
+      ip: auditCtx?.ip,
+      userAgent: auditCtx?.userAgent,
+    });
+
+    return updatedEmployee;
   });
 };
 
-export const deleteEmployee = async (id: string) => {
+export const deleteEmployee = async (id: string, auditCtx?: AuditContext) => {
   return prisma.$transaction(async (tx) => {
-    const employee = await tx.employee.findUnique({ where: { id } });
+    const employee = await tx.employee.findUnique({
+      where: { id },
+      include: { user: { select: { id: true, email: true, isActive: true } } },
+    });
     if (!employee) throw new AppError(404, 'NOT_FOUND', 'Employee not found');
 
     const [activeAssignments, activeAssignedAssets] = await Promise.all([
@@ -160,10 +207,28 @@ export const deleteEmployee = async (id: string) => {
       throw new AppError(409, 'CONFLICT', 'Karyawan masih memegang aset; return terlebih dahulu');
     }
 
-    return tx.user.update({
+    const updatedUser = await tx.user.update({
       where: { id: employee.userId },
       data: { isActive: false },
       select: { id: true, isActive: true },
     });
+
+    await recordAudit(tx, {
+      actorId: auditCtx?.actorId,
+      action: AUDIT_ACTIONS.DEACTIVATE,
+      resourceType: AUDIT_RESOURCE_TYPES.EMPLOYEE,
+      resourceId: id,
+      oldValues: { isActive: employee.user?.isActive ?? true },
+      newValues: {
+        isActive: false,
+        userId: employee.userId,
+        employeeCode: employee.employeeCode,
+        email: employee.user?.email ?? null,
+      },
+      ip: auditCtx?.ip,
+      userAgent: auditCtx?.userAgent,
+    });
+
+    return updatedUser;
   });
 };

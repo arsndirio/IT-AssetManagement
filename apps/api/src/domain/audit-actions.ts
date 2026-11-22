@@ -1,0 +1,44 @@
+export const AUDIT_ACTIONS = {
+  CREATE: 'CREATE',
+  UPDATE: 'UPDATE',
+  DELETE: 'DELETE',
+  LOGIN: 'LOGIN',
+  LOGIN_FAILED: 'LOGIN_FAILED',
+  LOGOUT: 'LOGOUT',
+  RESET_PASSWORD: 'RESET_PASSWORD',
+  DEACTIVATE: 'DEACTIVATE',
+  UPLOAD_PHOTO: 'UPLOAD_PHOTO',
+  ASSIGN: 'ASSIGN',
+  RETURN: 'RETURN',
+  TRANSFER: 'TRANSFER',
+  MARK_DAMAGED: 'MARK_DAMAGED',
+  MARK_LOST: 'MARK_LOST',
+  RESTORE: 'RESTORE',
+  RETIRE: 'RETIRE',
+  MAINTENANCE_START: 'MAINTENANCE_START',
+  MAINTENANCE_COMPLETE: 'MAINTENANCE_COMPLETE',
+  MAINTENANCE_CANCEL: 'MAINTENANCE_CANCEL',
+} as const;
+
+export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
+
+export const AUDIT_ACTION_VALUES = Object.values(AUDIT_ACTIONS) as [
+  AuditAction,
+  ...AuditAction[],
+];
+
+export const AUDIT_RESOURCE_TYPES = {
+  AUTH: 'Auth',
+  USER: 'User',
+  EMPLOYEE: 'Employee',
+  DEPARTMENT: 'Department',
+  LOCATION: 'Location',
+  ASSET_CATEGORY: 'AssetCategory',
+  BRAND: 'Brand',
+  VENDOR: 'Vendor',
+  ASSET: 'Asset',
+  MAINTENANCE_RECORD: 'MaintenanceRecord',
+} as const;
+
+export type AuditResourceType =
+  (typeof AUDIT_RESOURCE_TYPES)[keyof typeof AUDIT_RESOURCE_TYPES];
