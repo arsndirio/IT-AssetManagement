@@ -18,6 +18,7 @@ export const AUDIT_ACTIONS = {
   MAINTENANCE_START: 'MAINTENANCE_START',
   MAINTENANCE_COMPLETE: 'MAINTENANCE_COMPLETE',
   MAINTENANCE_CANCEL: 'MAINTENANCE_CANCEL',
+  EXPORT_REPORT: 'EXPORT_REPORT',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -38,6 +39,7 @@ export const AUDIT_RESOURCE_TYPES = {
   VENDOR: 'Vendor',
   ASSET: 'Asset',
   MAINTENANCE_RECORD: 'MaintenanceRecord',
+  REPORT: 'Report',
 } as const;
 
 export type AuditResourceType =
