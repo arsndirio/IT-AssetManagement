@@ -44,6 +44,14 @@ export const getById = asyncHandler(async (req: Request, res: Response) => {
   return sendSuccess(res, data);
 });
 
+export const getQrPng = asyncHandler(async (req: Request, res: Response) => {
+  const buffer = await assetService.generateAssetQrPng(req.params.id);
+  res.setHeader('Content-Type', 'image/png');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Content-Length', String(buffer.length));
+  return res.status(200).end(buffer);
+});
+
 export const create = asyncHandler(async (req: Request, res: Response) => {
   const createdBy = (req as any).user?.userId || 'SYSTEM';
   const data = await assetService.create(req.body, createdBy, getAuditContext(req));
@@ -51,7 +59,12 @@ export const create = asyncHandler(async (req: Request, res: Response) => {
 });
 
 export const update = asyncHandler(async (req: Request, res: Response) => {
-  const data = await assetService.update(req.params.id, req.body, getAuditContext(req));
+  const data = await assetService.update(
+    req.params.id,
+    req.body,
+    getAuditContext(req),
+    res.locals.submittedAssetTag
+  );
   return sendSuccess(res, data, 'Asset updated successfully');
 });
 

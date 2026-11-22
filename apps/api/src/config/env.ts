@@ -13,6 +13,7 @@ const envSchema = z.object({
   UPLOAD_DIR: z.string().default('./uploads'),
   MAX_FILE_SIZE: z.string().default('5242880'),
   FRONTEND_URL: z.string().default('http://localhost:3000'),
+  APP_PUBLIC_URL: z.string().url().default('http://localhost:3000'),
 });
 
 const parsed = envSchema.safeParse(process.env);

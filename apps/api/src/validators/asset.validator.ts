@@ -80,7 +80,14 @@ const notesSchema = z
 export const createAssetSchema = z.object({
   name: z.string().min(1, 'Name/Model is required').max(100),
   serialNumber: z.string().min(1, 'Serial number is required'),
-  assetTag: z.string().min(1, 'Asset tag is required'),
+  assetTag: z
+    .union([z.string(), z.null()])
+    .optional()
+    .transform((v) => {
+      if (typeof v !== 'string') return undefined;
+      const trimmed = v.trim();
+      return trimmed.length === 0 ? undefined : trimmed;
+    }),
   condition: ASSET_CONDITION_ENUM,
   categoryId: z.string().uuid('Invalid category ID'),
   brandId: z.string().uuid('Invalid brand ID'),
@@ -96,7 +103,6 @@ export const createAssetSchema = z.object({
 export const updateAssetSchema = z.object({
   name: z.string().min(1, 'Name/Model is required').max(100).optional(),
   serialNumber: z.string().min(1, 'Serial number is required').optional(),
-  assetTag: z.string().min(1, 'Asset tag is required').optional(),
   condition: ASSET_CONDITION_ENUM.optional(),
   categoryId: z.string().uuid('Invalid category ID').optional(),
   brandId: z.string().uuid('Invalid brand ID').optional(),

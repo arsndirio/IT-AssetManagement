@@ -1,5 +1,7 @@
 import { AssetStatus, AssetCondition, Prisma } from '@prisma/client';
+import QRCode from 'qrcode';
 import prisma from '../prisma/client';
+import { env } from '../config/env';
 import * as maintenanceService from './maintenance.service';
 import { AppError } from '../utils/app-error';
 import {
@@ -169,64 +171,164 @@ export const getById = async (id: string) => {
   };
 };
 
-export const create = async (data: any, createdBy: string, auditCtx?: AuditContext) => {
-  // Check unique
-  const existing = await prisma.asset.findFirst({
-    where: { OR: [{ serialNumber: data.serialNumber }, { assetTag: data.assetTag }] }
+const MAX_AUTO_TAG_ATTEMPTS = 5;
+
+const getNextYearlyAssetTag = async (tx: Prisma.TransactionClient, year: number): Promise<string> => {
+  const prefix = `AST-${year}-`;
+  const existing = await tx.asset.findMany({
+    where: { assetTag: { startsWith: prefix } },
+    select: { assetTag: true },
   });
-  if (existing) throw new AppError(409, 'CONFLICT', 'Serial number or Asset tag already exists');
 
-  return prisma.$transaction(async (tx) => {
-    const created = await tx.asset.create({
-      data: {
-        model: data.name,
-        serialNumber: data.serialNumber,
-        assetTag: data.assetTag,
-        status: AssetStatus.AVAILABLE,
-        condition: data.condition as AssetCondition,
-        categoryId: data.categoryId,
-        brandId: data.brandId,
-        locationId: data.locationId,
-        vendorId: data.vendorId,
-        purchaseDate: data.purchaseDate ? new Date(data.purchaseDate) : null,
-        warrantyExpiry: data.warrantyExpiry ? new Date(data.warrantyExpiry) : null,
-        purchasePrice: data.purchaseCost,
-        specifications:
-          data.specifications && Object.keys(data.specifications).length > 0
-            ? data.specifications
-            : Prisma.DbNull,
-        notes: data.notes ?? null,
-        createdBy: createdBy
+  const tagRegex = new RegExp(`^AST-${year}-(\\d+)$`);
+  let maxNumber = 0;
+  for (const row of existing) {
+    const match = row.assetTag.match(tagRegex);
+    if (match) {
+      const seq = Number.parseInt(match[1], 10);
+      if (Number.isFinite(seq) && seq > maxNumber) {
+        maxNumber = seq;
       }
-    });
+    }
+  }
 
-    await recordAudit(tx, {
-      actorId: auditCtx?.actorId,
-      action: AUDIT_ACTIONS.CREATE,
-      resourceType: AUDIT_RESOURCE_TYPES.ASSET,
-      resourceId: created.id,
-      newValues: created,
-      ip: auditCtx?.ip,
-      userAgent: auditCtx?.userAgent,
-    });
+  return `${prefix}${String(maxNumber + 1).padStart(3, '0')}`;
+};
 
-    return created;
+const isAssetTagP2002Error = (err: unknown): boolean => {
+  if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== 'P2002') {
+    return false;
+  }
+  const target = (err.meta as { target?: unknown } | undefined)?.target;
+  if (Array.isArray(target)) {
+    return target.some((field) => String(field).toLowerCase().includes('asset_tag') || String(field).toLowerCase().includes('assettag'));
+  }
+  if (typeof target === 'string') {
+    return target.toLowerCase().includes('asset_tag') || target.toLowerCase().includes('assettag');
+  }
+  return false;
+};
+
+export const generateAssetQrPng = async (id: string): Promise<Buffer> => {
+  const asset = await prisma.asset.findFirst({
+    where: { id, deletedAt: null },
+    select: { id: true },
+  });
+  if (!asset) {
+    throw new AppError(404, 'NOT_FOUND', 'Asset not found');
+  }
+
+  const baseUrl = env.APP_PUBLIC_URL.replace(/\/+$/, '');
+  const qrPayloadUrl = `${baseUrl}/assets/${asset.id}`;
+  return QRCode.toBuffer(qrPayloadUrl, {
+    type: 'png',
+    width: 320,
+    margin: 2,
+    errorCorrectionLevel: 'M',
   });
 };
 
-export const update = async (id: string, data: any, auditCtx?: AuditContext) => {
+export const create = async (data: any, createdBy: string, auditCtx?: AuditContext) => {
+  const manualTag =
+    typeof data.assetTag === 'string' && data.assetTag.trim().length > 0
+      ? data.assetTag.trim()
+      : undefined;
+
+  const existingSerial = await prisma.asset.findFirst({
+    where: { serialNumber: data.serialNumber },
+    select: { id: true },
+  });
+  if (existingSerial) {
+    throw new AppError(409, 'CONFLICT', 'Serial number or Asset tag already exists');
+  }
+
+  if (manualTag) {
+    const existingTag = await prisma.asset.findFirst({
+      where: { assetTag: manualTag },
+      select: { id: true },
+    });
+    if (existingTag) {
+      throw new AppError(409, 'CONFLICT', 'Serial number or Asset tag already exists');
+    }
+  }
+
+  const currentYear = new Date().getFullYear();
+  const maxAttempts = manualTag ? 1 : MAX_AUTO_TAG_ATTEMPTS;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await prisma.$transaction(async (tx) => {
+        const resolvedTag = manualTag ?? (await getNextYearlyAssetTag(tx, currentYear));
+
+        const created = await tx.asset.create({
+          data: {
+            model: data.name,
+            serialNumber: data.serialNumber,
+            assetTag: resolvedTag,
+            status: AssetStatus.AVAILABLE,
+            condition: data.condition as AssetCondition,
+            categoryId: data.categoryId,
+            brandId: data.brandId,
+            locationId: data.locationId,
+            vendorId: data.vendorId,
+            purchaseDate: data.purchaseDate ? new Date(data.purchaseDate) : null,
+            warrantyExpiry: data.warrantyExpiry ? new Date(data.warrantyExpiry) : null,
+            purchasePrice: data.purchaseCost,
+            specifications:
+              data.specifications && Object.keys(data.specifications).length > 0
+                ? data.specifications
+                : Prisma.DbNull,
+            notes: data.notes ?? null,
+            createdBy: createdBy,
+          },
+        });
+
+        await recordAudit(tx, {
+          actorId: auditCtx?.actorId,
+          action: AUDIT_ACTIONS.CREATE,
+          resourceType: AUDIT_RESOURCE_TYPES.ASSET,
+          resourceId: created.id,
+          newValues: created,
+          ip: auditCtx?.ip,
+          userAgent: auditCtx?.userAgent,
+        });
+
+        return created;
+      });
+    } catch (err) {
+      if (!manualTag && isAssetTagP2002Error(err) && attempt < maxAttempts) {
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  throw new AppError(409, 'CONFLICT', 'Gagal menghasilkan Asset Tag otomatis setelah beberapa percobaan, silakan coba lagi');
+};
+
+export const update = async (
+  id: string,
+  data: any,
+  auditCtx?: AuditContext,
+  submittedAssetTag?: unknown
+) => {
   return prisma.$transaction(async (tx) => {
     const asset = await tx.asset.findFirst({ where: { id, deletedAt: null } });
     if (!asset) throw new AppError(404, 'NOT_FOUND', 'Asset not found');
 
-    if (data.serialNumber || data.assetTag) {
+    if (submittedAssetTag !== undefined) {
+      const normalizedSubmitted =
+        submittedAssetTag === null ? '' : String(submittedAssetTag).trim();
+      if (normalizedSubmitted !== asset.assetTag) {
+        throw new AppError(400, 'BAD_REQUEST', 'Asset tag bersifat permanen dan tidak dapat diubah');
+      }
+    }
+
+    if (data.serialNumber) {
       const existing = await tx.asset.findFirst({
         where: {
           id: { not: id },
-          OR: [
-            { serialNumber: data.serialNumber || asset.serialNumber },
-            { assetTag: data.assetTag || asset.assetTag },
-          ],
+          serialNumber: data.serialNumber,
         },
       });
       if (existing) throw new AppError(409, 'CONFLICT', 'Serial number or Asset tag already exists');
@@ -235,6 +337,7 @@ export const update = async (id: string, data: any, auditCtx?: AuditContext) => 
     const updateData: any = { ...data };
     delete updateData.status;
     delete updateData.assignedToId;
+    delete updateData.assetTag;
     if (data.name) {
       updateData.model = data.name;
       delete updateData.name;

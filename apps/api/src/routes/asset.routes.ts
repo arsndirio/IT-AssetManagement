@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { NextFunction, Request, Response, Router } from 'express';
 import * as assetController from '../controllers/asset.controller';
 import { authenticate } from '../middlewares/auth.middleware';
 import { requireRole } from '../middlewares/role.guard';
@@ -7,13 +7,21 @@ import { assetQuerySchema, createAssetSchema, updateAssetSchema, lifecycleReason
 
 const router = Router();
 
+const captureSubmittedAssetTag = (req: Request, res: Response, next: NextFunction) => {
+  if (req.body && Object.prototype.hasOwnProperty.call(req.body, 'assetTag')) {
+    res.locals.submittedAssetTag = req.body.assetTag;
+  }
+  next();
+};
+
 router.use(authenticate);
 
 router.get('/', requireRole(['ADMIN', 'IT_STAFF']), validateQuery(assetQuerySchema), assetController.getAll);
+router.get('/:id/qr.png', requireRole(['ADMIN', 'IT_STAFF']), assetController.getQrPng);
 router.get('/:id', requireRole(['ADMIN', 'IT_STAFF']), assetController.getById);
 
 router.post('/', requireRole(['ADMIN', 'IT_STAFF']), validate(createAssetSchema), assetController.create);
-router.put('/:id', requireRole(['ADMIN', 'IT_STAFF']), validate(updateAssetSchema), assetController.update);
+router.put('/:id', requireRole(['ADMIN', 'IT_STAFF']), captureSubmittedAssetTag, validate(updateAssetSchema), assetController.update);
 router.delete('/:id', requireRole(['ADMIN']), assetController.remove);
 
 router.post('/:id/photo', requireRole(['ADMIN', 'IT_STAFF']), assetController.upload.single('photo'), assetController.uploadPhoto);
