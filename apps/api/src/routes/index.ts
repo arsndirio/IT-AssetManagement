@@ -7,6 +7,7 @@ import employeeRoutes from './employee.routes';
 import dashboardRoutes from './dashboard.routes';
 import employeePortalRoutes from './employee-portal.routes';
 import maintenanceRoutes from './maintenance.routes';
+import auditRoutes from './audit.routes';
 
 const router = Router();
 
@@ -28,5 +29,6 @@ router.use('/employees', employeeRoutes);
 router.use('/dashboard', dashboardRoutes);
 router.use('/portal', employeePortalRoutes);
 router.use('/maintenance', maintenanceRoutes);
+router.use('/audit-logs', auditRoutes);
 
 export default router;

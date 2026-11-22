@@ -1,6 +1,8 @@
 import { Prisma, PrismaClient } from '@prisma/client';
 import { Request } from 'express';
+import prisma from '../prisma/client';
 import { AuditAction } from '../domain/audit-actions';
+import { AuditQueryInput } from '../validators/audit.validator';
 
 export type AuditDbClient = PrismaClient | Prisma.TransactionClient;
 
@@ -142,4 +144,60 @@ export const recordAudit = async (
       userAgent: entry.userAgent ? entry.userAgent.slice(0, 512) : null,
     },
   });
+};
+
+export const getAuditLogs = async (query: Partial<AuditQueryInput> = {}) => {
+  const page = Number(query.page) || 1;
+  const limit = Number(query.limit) || 20;
+  const skip = (page - 1) * limit;
+  const sortOrder: 'asc' | 'desc' = query.sortOrder === 'asc' ? 'asc' : 'desc';
+
+  const where: Prisma.AuditLogWhereInput = {};
+  if (query.userId) where.userId = query.userId;
+  if (query.action) where.action = query.action;
+  if (query.resourceType) where.resourceType = query.resourceType;
+  if (query.resourceId) where.resourceId = query.resourceId;
+
+  if (query.dateFrom || query.dateTo) {
+    const createdAtFilter: Prisma.DateTimeFilter = {};
+    if (query.dateFrom) {
+      createdAtFilter.gte = new Date(query.dateFrom);
+    }
+    if (query.dateTo) {
+      const dateOnlyMatch = /^\d{4}-\d{2}-\d{2}$/.test(query.dateTo);
+      createdAtFilter.lte = dateOnlyMatch
+        ? new Date(`${query.dateTo}T23:59:59.999Z`)
+        : new Date(query.dateTo);
+    }
+    where.createdAt = createdAtFilter;
+  }
+
+  const [total, data] = await Promise.all([
+    prisma.auditLog.count({ where }),
+    prisma.auditLog.findMany({
+      where,
+      skip,
+      take: limit,
+      orderBy: { createdAt: sortOrder },
+      include: {
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+          },
+        },
+      },
+    }),
+  ]);
+
+  return {
+    data,
+    meta: {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    },
+  };
 };
