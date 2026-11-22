@@ -1,5 +1,6 @@
 import { AssetStatus } from '@prisma/client';
 import prisma from '../prisma/client';
+import { buildWarrantyFilterWhere, deriveWarrantyInfo } from '../domain/warranty';
 
 const ALL_ASSET_STATUSES: AssetStatus[] = [
   AssetStatus.AVAILABLE,
@@ -11,6 +12,7 @@ const ALL_ASSET_STATUSES: AssetStatus[] = [
 ];
 
 export const getDashboardStats = async () => {
+  const now = new Date();
   const [
     totalAssets,
     availableAssets,
@@ -21,7 +23,11 @@ export const getDashboardStats = async () => {
     categories,
     recentAssignments,
     recentMaintenance,
-    expiringWarranties
+    expiringWarranties,
+    expiringSoonCount,
+    expiredCount,
+    activeWarrantyCount,
+    noWarrantyCount,
   ] = await Promise.all([
     prisma.asset.count({ where: { deletedAt: null } }),
     prisma.asset.count({ where: { status: 'AVAILABLE', deletedAt: null } }),
@@ -62,19 +68,29 @@ export const getDashboardStats = async () => {
       include: { asset: true }
     }),
     
-    // Warranties expiring in the next 30 days
+    // Warranties expiring in the next 30 days (date-only inclusive 0..30 days)
     prisma.asset.findMany({
       where: {
-        warrantyExpiry: {
-          gte: new Date(),
-          lte: new Date(new Date().setDate(new Date().getDate() + 30))
-        },
-        deletedAt: null
+        ...buildWarrantyFilterWhere('EXPIRING_SOON', now),
+        deletedAt: null,
       },
       take: 5,
       orderBy: { warrantyExpiry: 'asc' },
       include: { assignedTo: { include: { user: true } } }
-    })
+    }),
+
+    prisma.asset.count({
+      where: { ...buildWarrantyFilterWhere('EXPIRING_SOON', now), deletedAt: null },
+    }),
+    prisma.asset.count({
+      where: { ...buildWarrantyFilterWhere('EXPIRED', now), deletedAt: null },
+    }),
+    prisma.asset.count({
+      where: { ...buildWarrantyFilterWhere('ACTIVE', now), deletedAt: null },
+    }),
+    prisma.asset.count({
+      where: { ...buildWarrantyFilterWhere('NO_WARRANTY', now), deletedAt: null },
+    }),
   ]);
 
   // Combine and sort recent activities
@@ -123,14 +139,20 @@ export const getDashboardStats = async () => {
     },
     assetsByStatus,
     assetsByCategory,
+    warrantySummary: {
+      expiringSoon: expiringSoonCount,
+      expired: expiredCount,
+      active: activeWarrantyCount,
+      noWarranty: noWarrantyCount,
+    },
     recentActivities: activities,
     expiringWarranties: expiringWarranties.map(a => {
-      const daysLeft = Math.ceil((new Date(a.warrantyExpiry!).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24));
+      const { daysLeft } = deriveWarrantyInfo(a.warrantyExpiry, now);
       return {
         id: a.id,
         name: a.model,
         employee: a.assignedTo?.user?.fullName || 'Gudang IT',
-        daysLeft
+        daysLeft: daysLeft ?? 0,
       };
     })
   };

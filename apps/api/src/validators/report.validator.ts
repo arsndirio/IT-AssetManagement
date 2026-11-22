@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { WARRANTY_STATUSES } from '../domain/warranty';
 
 const emptyToUndefined = (val: unknown) =>
   val === '' || val === null ? undefined : val;
@@ -34,6 +35,10 @@ export const reportQuerySchema = z.object({
   locationId: z.preprocess(
     emptyToUndefined,
     z.string().uuid('Invalid locationId').optional()
+  ),
+  warrantyStatus: z.preprocess(
+    emptyToUndefined,
+    z.enum(WARRANTY_STATUSES).optional()
   ),
   purchaseDateFrom: z.preprocess(emptyToUndefined, isoDateString.optional()),
   purchaseDateTo: z.preprocess(emptyToUndefined, isoDateString.optional()),

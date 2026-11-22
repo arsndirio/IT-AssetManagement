@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { WARRANTY_STATUSES } from '../domain/warranty';
 
 const emptyToUndefined = (val: unknown) =>
   val === '' || val === null ? undefined : val;
@@ -40,6 +41,10 @@ export const assetQuerySchema = z.object({
   categoryId: z.preprocess(
     emptyToUndefined,
     z.string().uuid('Invalid category ID').optional()
+  ),
+  warrantyStatus: z.preprocess(
+    emptyToUndefined,
+    z.enum(WARRANTY_STATUSES).optional()
   ),
   sortBy: z.preprocess(emptyToUndefined, z.enum(ASSET_SORT_FIELDS).default('createdAt')),
   sortOrder: z.preprocess(emptyToUndefined, z.enum(['asc', 'desc']).default('desc')),

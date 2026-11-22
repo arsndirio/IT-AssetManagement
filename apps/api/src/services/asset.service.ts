@@ -11,6 +11,7 @@ import {
   LifecycleAction,
 } from '../domain/asset-lifecycle';
 import { AUDIT_ACTIONS, AUDIT_RESOURCE_TYPES, AuditAction } from '../domain/audit-actions';
+import { buildWarrantyFilterWhere, deriveWarrantyInfo, WarrantyStatus } from '../domain/warranty';
 import { AuditContext, diffChanges, recordAudit } from './audit.service';
 
 export const getAll = async (query: any = {}) => {
@@ -19,9 +20,10 @@ export const getAll = async (query: any = {}) => {
   const skip = (page - 1) * limit;
   const sortBy: string = query.sortBy || 'createdAt';
   const sortOrder: 'asc' | 'desc' = query.sortOrder === 'asc' ? 'asc' : 'desc';
+  const now = new Date();
 
   // Build where clause
-  const where: any = { deletedAt: null };
+  const where: Prisma.AssetWhereInput = { deletedAt: null };
   
   if (query.status) {
     where.status = query.status;
@@ -29,6 +31,10 @@ export const getAll = async (query: any = {}) => {
   
   if (query.categoryId) {
     where.categoryId = query.categoryId;
+  }
+
+  if (query.warrantyStatus) {
+    Object.assign(where, buildWarrantyFilterWhere(query.warrantyStatus as WarrantyStatus, now));
   }
 
   if (query.search) {
@@ -39,12 +45,17 @@ export const getAll = async (query: any = {}) => {
     ];
   }
 
-  const orderBy: any =
-    sortBy === 'createdAt'
-      ? { createdAt: sortOrder }
-      : [{ [sortBy]: sortOrder }, { createdAt: 'desc' }];
+  const primarySort: Prisma.AssetOrderByWithRelationInput =
+    sortBy === 'warrantyExpiry'
+      ? { warrantyExpiry: { sort: sortOrder, nulls: 'last' } }
+      : { [sortBy]: sortOrder };
 
-  const [total, data] = await Promise.all([
+  const orderBy: Prisma.AssetOrderByWithRelationInput[] =
+    sortBy === 'createdAt'
+      ? [{ createdAt: sortOrder }]
+      : [primarySort, { createdAt: 'desc' }];
+
+  const [total, rawData] = await Promise.all([
     prisma.asset.count({ where }),
     prisma.asset.findMany({
       where,
@@ -68,7 +79,7 @@ export const getAll = async (query: any = {}) => {
         category: { select: { id: true, name: true } },
         brand: { select: { id: true, name: true } },
         location: { select: { id: true, name: true } },
-        vendor: { select: { id: true, name: true } },
+        vendor: { select: { id: true, name: true, contactInfo: true } },
         assignedTo: {
           select: {
             id: true,
@@ -89,6 +100,11 @@ export const getAll = async (query: any = {}) => {
       }
     })
   ]);
+
+  const data = rawData.map((asset) => ({
+    ...asset,
+    ...deriveWarrantyInfo(asset.warrantyExpiry, now),
+  }));
 
   return {
     data,
@@ -160,6 +176,7 @@ export const getById = async (id: string) => {
 
   return {
     ...asset,
+    ...deriveWarrantyInfo(asset.warrantyExpiry),
     transfers: asset.transfers.map((t) => ({
       ...t,
       transferredByName: actorMap.get(t.transferredBy) ?? null,

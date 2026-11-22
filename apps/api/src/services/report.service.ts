@@ -4,6 +4,7 @@ import PDFDocument from 'pdfkit';
 import prisma from '../prisma/client';
 import { AppError } from '../utils/app-error';
 import { AUDIT_ACTIONS, AUDIT_RESOURCE_TYPES } from '../domain/audit-actions';
+import { buildWarrantyFilterWhere, deriveWarrantyStatus } from '../domain/warranty';
 import { AuditContext, recordAudit } from './audit.service';
 import { ReportFormat, ReportQueryInput } from '../validators/report.validator';
 
@@ -22,6 +23,7 @@ export interface AssetExportRow {
   purchaseDate: string;
   purchasePrice: number | null;
   warrantyExpiry: string;
+  warrantyStatus: string;
   vendor: string;
 }
 
@@ -31,19 +33,20 @@ const REPORT_COLUMNS: Array<{
   excelWidth: number;
   pdfWidth: number;
 }> = [
-  { key: 'assetTag',       header: 'Asset Tag',       excelWidth: 16, pdfWidth: 62 },
-  { key: 'serialNumber',   header: 'Serial Number',   excelWidth: 18, pdfWidth: 68 },
-  { key: 'model',          header: 'Model',           excelWidth: 26, pdfWidth: 95 },
-  { key: 'category',       header: 'Category',        excelWidth: 16, pdfWidth: 56 },
-  { key: 'brand',          header: 'Brand',           excelWidth: 14, pdfWidth: 48 },
-  { key: 'status',         header: 'Status',          excelWidth: 18, pdfWidth: 68 },
-  { key: 'condition',      header: 'Condition',       excelWidth: 12, pdfWidth: 48 },
-  { key: 'location',       header: 'Location',        excelWidth: 20, pdfWidth: 72 },
-  { key: 'holder',         header: 'Holder',          excelWidth: 20, pdfWidth: 64 },
-  { key: 'purchaseDate',   header: 'Purchase Date',   excelWidth: 14, pdfWidth: 52 },
-  { key: 'purchasePrice',  header: 'Purchase Price',  excelWidth: 16, pdfWidth: 58 },
-  { key: 'warrantyExpiry', header: 'Warranty Expiry', excelWidth: 15, pdfWidth: 52 },
-  { key: 'vendor',         header: 'Vendor',          excelWidth: 20, pdfWidth: 47 },
+  { key: 'assetTag',       header: 'Asset Tag',       excelWidth: 16, pdfWidth: 58 },
+  { key: 'serialNumber',   header: 'Serial Number',   excelWidth: 18, pdfWidth: 62 },
+  { key: 'model',          header: 'Model',           excelWidth: 26, pdfWidth: 88 },
+  { key: 'category',       header: 'Category',        excelWidth: 16, pdfWidth: 52 },
+  { key: 'brand',          header: 'Brand',           excelWidth: 14, pdfWidth: 44 },
+  { key: 'status',         header: 'Status',          excelWidth: 18, pdfWidth: 62 },
+  { key: 'condition',      header: 'Condition',       excelWidth: 12, pdfWidth: 44 },
+  { key: 'location',       header: 'Location',        excelWidth: 20, pdfWidth: 66 },
+  { key: 'holder',         header: 'Holder',          excelWidth: 20, pdfWidth: 58 },
+  { key: 'purchaseDate',   header: 'Purchase Date',   excelWidth: 14, pdfWidth: 50 },
+  { key: 'purchasePrice',  header: 'Purchase Price',  excelWidth: 16, pdfWidth: 54 },
+  { key: 'warrantyExpiry', header: 'Warranty Expiry', excelWidth: 15, pdfWidth: 50 },
+  { key: 'warrantyStatus', header: 'Warranty Status', excelWidth: 16, pdfWidth: 60 },
+  { key: 'vendor',         header: 'Vendor',          excelWidth: 20, pdfWidth: 42 },
 ];
 
 const formatIsoDate = (date?: Date | null): string =>
@@ -54,12 +57,18 @@ const formatPriceText = (price: number | null): string => {
   return new Intl.NumberFormat('id-ID').format(price);
 };
 
-const buildAssetReportWhere = (query: Partial<ReportQueryInput>): Prisma.AssetWhereInput => {
+const buildAssetReportWhere = (
+  query: Partial<ReportQueryInput>,
+  now: Date
+): Prisma.AssetWhereInput => {
   const where: Prisma.AssetWhereInput = { deletedAt: null };
 
   if (query.status) where.status = query.status;
   if (query.categoryId) where.categoryId = query.categoryId;
   if (query.locationId) where.locationId = query.locationId;
+  if (query.warrantyStatus) {
+    Object.assign(where, buildWarrantyFilterWhere(query.warrantyStatus, now));
+  }
 
   if (query.search) {
     where.OR = [
@@ -247,7 +256,8 @@ export const exportAssetsReport = async (
   query: ReportQueryInput,
   auditCtx?: AuditContext
 ) => {
-  const where = buildAssetReportWhere(query);
+  const now = new Date();
+  const where = buildAssetReportWhere(query, now);
   const totalCount = await prisma.asset.count({ where });
 
   if (totalCount > MAX_EXPORT_ROWS) {
@@ -290,6 +300,7 @@ export const exportAssetsReport = async (
         ? Number(asset.purchasePrice)
         : null,
     warrantyExpiry: formatIsoDate(asset.warrantyExpiry),
+    warrantyStatus: deriveWarrantyStatus(asset.warrantyExpiry, now),
     vendor: asset.vendor?.name || '',
   }));
 
@@ -298,6 +309,7 @@ export const exportAssetsReport = async (
   if (query.status) appliedFilters.status = query.status;
   if (query.categoryId) appliedFilters.categoryId = query.categoryId;
   if (query.locationId) appliedFilters.locationId = query.locationId;
+  if (query.warrantyStatus) appliedFilters.warrantyStatus = query.warrantyStatus;
   if (query.purchaseDateFrom) appliedFilters.purchaseDateFrom = query.purchaseDateFrom;
   if (query.purchaseDateTo) appliedFilters.purchaseDateTo = query.purchaseDateTo;
 
