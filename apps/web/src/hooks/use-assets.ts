@@ -281,14 +281,19 @@ export const downloadAssetQrPng = async (assetId: string, assetTag?: string | nu
   window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
 };
 
-export const useAssetQrUrl = (assetId?: string | null, enabled = true) => {
-  const [qrUrl, setQrUrl] = useState<string | null>(null);
+const useAuthenticatedBlobUrl = (
+  endpoint?: string | null,
+  enabled = true,
+  errorFallback = 'Gagal memuat media aset',
+  cacheKey?: string | null
+) => {
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!assetId || !enabled) {
-      setQrUrl(null);
+    if (!endpoint || !enabled) {
+      setBlobUrl(null);
       setIsLoading(false);
       setError(null);
       return;
@@ -301,16 +306,16 @@ export const useAssetQrUrl = (assetId?: string | null, enabled = true) => {
     setError(null);
 
     api
-      .get(`/assets/${assetId}/qr.png`, { responseType: 'blob' })
+      .get(endpoint, { responseType: 'blob' })
       .then((res) => {
         if (cancelled) return;
         createdUrl = URL.createObjectURL(res.data);
-        setQrUrl(createdUrl);
+        setBlobUrl(createdUrl);
       })
       .catch((err) => {
         if (cancelled) return;
-        setQrUrl(null);
-        setError(extractErrorMessage(err, 'Gagal memuat QR Code aset'));
+        setBlobUrl(null);
+        setError(extractErrorMessage(err, errorFallback));
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);
@@ -322,7 +327,30 @@ export const useAssetQrUrl = (assetId?: string | null, enabled = true) => {
         URL.revokeObjectURL(createdUrl);
       }
     };
-  }, [assetId, enabled]);
+  }, [endpoint, enabled, errorFallback, cacheKey]);
 
-  return { qrUrl, isLoading, error };
+  return { blobUrl, isLoading, error };
+};
+
+export const useAssetQrUrl = (assetId?: string | null, enabled = true) => {
+  const { blobUrl, isLoading, error } = useAuthenticatedBlobUrl(
+    assetId ? `/assets/${assetId}/qr.png` : null,
+    enabled,
+    'Gagal memuat QR Code aset'
+  );
+  return { qrUrl: blobUrl, isLoading, error };
+};
+
+export const useAssetPhotoUrl = (
+  assetId?: string | null,
+  photoUrl?: string | null,
+  enabled = true
+) => {
+  const { blobUrl, isLoading, error } = useAuthenticatedBlobUrl(
+    assetId && photoUrl ? `/assets/${assetId}/photo` : null,
+    enabled,
+    'Gagal memuat foto aset',
+    photoUrl
+  );
+  return { photoBlobUrl: blobUrl, isLoading, error };
 };

@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react';
 import { Card, Table, Tag, Button, Modal, Form, Input, message, Skeleton, Empty } from 'antd';
-import { WarningOutlined, InboxOutlined } from '@ant-design/icons';
+import { WarningOutlined } from '@ant-design/icons';
+import AssetPhotoImage from '@/components/AssetPhotoImage';
 import { useMyAssets, useReportIssue } from '@/hooks/use-portal';
 import { useAuthStore } from '@/stores/auth-store';
 import dayjs from 'dayjs';
@@ -45,6 +46,22 @@ export default function MyAssetsPage() {
   };
 
   const columns = [
+    {
+      title: 'Foto',
+      key: 'photoUrl',
+      width: 68,
+      render: (_: any, record: any) => (
+        <AssetPhotoImage
+          assetId={record.id}
+          photoUrl={record.photoUrl}
+          alt={record.model}
+          width={40}
+          height={40}
+          borderRadius={6}
+          placeholderIconSize={16}
+        />
+      ),
+    },
     { title: 'Asset Tag', dataIndex: 'assetTag', key: 'assetTag' },
     { title: 'Nama Aset', dataIndex: 'model', key: 'model' },
     { title: 'Kategori', key: 'category', responsive: ['md'] as any[], render: (record: any) => record.category?.name },

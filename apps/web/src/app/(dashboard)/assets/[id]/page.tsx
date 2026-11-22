@@ -5,7 +5,6 @@ import { useParams, useRouter } from 'next/navigation';
 import {
   ArrowLeftOutlined,
   DownloadOutlined,
-  PictureOutlined,
   PrinterOutlined,
   QrcodeOutlined,
 } from '@ant-design/icons';
@@ -14,7 +13,6 @@ import {
   Card,
   Descriptions,
   Empty,
-  Image,
   Result,
   Skeleton,
   Space,
@@ -26,6 +24,7 @@ import {
   message,
 } from 'antd';
 import AssetQrImage from '@/components/AssetQrImage';
+import AssetPhotoImage from '@/components/AssetPhotoImage';
 import WarrantyStatusBadge from '@/components/WarrantyStatusBadge';
 import { downloadAssetQrPng, useAssetById } from '@/hooks/use-assets';
 import {
@@ -37,7 +36,6 @@ import {
   formatAssetDate,
   formatAssetDateTime,
   formatAssetNotes,
-  resolveAssetPhotoUrl,
 } from '@/lib/asset-formatters';
 import { useAuthStore } from '@/stores/auth-store';
 
@@ -129,7 +127,6 @@ export default function AssetDetailPage() {
         bg: '#F3F4F6',
       }
     : null;
-  const photoUrl = resolveAssetPhotoUrl(asset.photoUrl);
   const specEntries =
     asset.specifications && typeof asset.specifications === 'object' && !Array.isArray(asset.specifications)
       ? Object.entries(asset.specifications as Record<string, unknown>)
@@ -182,38 +179,17 @@ export default function AssetDetailPage() {
           }}
         >
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, flex: '1 1 480px', alignItems: 'flex-start' }}>
-            {photoUrl ? (
-              <Image
-                src={photoUrl}
-                alt={asset.model}
-                width={200}
-                height={150}
-                style={{
-                  objectFit: 'cover',
-                  borderRadius: 8,
-                  border: '1px solid #E5E7EB',
-                }}
-              />
-            ) : (
-              <div
-                style={{
-                  width: 200,
-                  height: 150,
-                  borderRadius: 8,
-                  border: '1px dashed #D1D5DB',
-                  backgroundColor: '#F9FAFB',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#9CA3AF',
-                  gap: 6,
-                }}
-              >
-                <PictureOutlined style={{ fontSize: 28 }} />
-                <span style={{ fontSize: 12 }}>Belum ada foto</span>
-              </div>
-            )}
+            <AssetPhotoImage
+              assetId={asset.id}
+              photoUrl={asset.photoUrl}
+              alt={asset.model}
+              width={200}
+              height={150}
+              borderRadius={8}
+              placeholderIconSize={28}
+              placeholderLabel="Belum ada foto"
+              enabled={canAccess}
+            />
 
             <div style={{ flex: 1, minWidth: 240 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>

@@ -119,15 +119,6 @@ export const MAINTENANCE_STATUS_LABELS: Record<
   CANCELLED:   { label: 'Dibatalkan',  color: 'red' },
 };
 
-export const resolveAssetPhotoUrl = (photoUrl?: string | null): string | null => {
-  if (!photoUrl) return null;
-  if (/^https?:\/\//i.test(photoUrl)) return photoUrl;
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3003/api';
-  const origin = apiUrl.replace(/\/api\/?$/, '');
-  const normalized = photoUrl.startsWith('/') ? photoUrl : `/${photoUrl}`;
-  return `${origin}${normalized}`;
-};
-
 export const formatAssetDate = (value?: string | Date | null): string => {
   if (!value) return '—';
   const parsed = dayjs(value);

@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import { AssetStatus, AssetCondition, Prisma } from '@prisma/client';
 import QRCode from 'qrcode';
 import prisma from '../prisma/client';
@@ -224,6 +226,87 @@ const isAssetTagP2002Error = (err: unknown): boolean => {
     return target.toLowerCase().includes('asset_tag') || target.toLowerCase().includes('assettag');
   }
   return false;
+};
+
+const API_ROOT_DIR = path.resolve(__dirname, '../..');
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const resolveUploadRoot = (): string => {
+  return path.isAbsolute(env.UPLOAD_DIR)
+    ? path.resolve(env.UPLOAD_DIR)
+    : path.resolve(API_ROOT_DIR, env.UPLOAD_DIR);
+};
+
+export const resolveSafePhotoAbsolutePath = (photoUrl: string): string => {
+  if (!photoUrl || photoUrl.includes('\0') || photoUrl.includes('..')) {
+    throw new AppError(400, 'BAD_REQUEST', 'Path foto tidak valid');
+  }
+
+  const relativePart = photoUrl.replace(/^[\\/]+/, '').replace(/^uploads[\\/]+/i, '');
+  if (!relativePart || path.isAbsolute(relativePart) || relativePart.includes('..')) {
+    throw new AppError(400, 'BAD_REQUEST', 'Path foto tidak valid');
+  }
+
+  const uploadRoot = resolveUploadRoot();
+  const resolvedPath = path.resolve(uploadRoot, relativePart);
+  const relFromRoot = path.relative(uploadRoot, resolvedPath);
+
+  if (!relFromRoot || relFromRoot.startsWith('..') || path.isAbsolute(relFromRoot)) {
+    throw new AppError(400, 'BAD_REQUEST', 'Path foto tidak valid');
+  }
+
+  return resolvedPath;
+};
+
+export const getAssetPhotoPath = async (
+  id: string,
+  actor?: { userId?: string; roleName?: string }
+): Promise<string> => {
+  if (!UUID_PATTERN.test(id)) {
+    throw new AppError(400, 'BAD_REQUEST', 'ID aset tidak valid');
+  }
+
+  const asset = await prisma.asset.findFirst({
+    where: { id, deletedAt: null },
+    select: {
+      id: true,
+      photoUrl: true,
+      assignedToId: true,
+    },
+  });
+
+  if (!asset) {
+    throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
+  }
+
+  if (actor?.roleName === 'EMPLOYEE') {
+    const employee = actor.userId
+      ? await prisma.employee.findUnique({
+          where: { userId: actor.userId },
+          select: { id: true },
+        })
+      : null;
+
+    if (!employee || asset.assignedToId !== employee.id) {
+      throw new AppError(403, 'FORBIDDEN', 'Anda tidak memiliki izin mengakses foto aset ini');
+    }
+  } else if (actor?.roleName !== 'ADMIN' && actor?.roleName !== 'IT_STAFF') {
+    throw new AppError(403, 'FORBIDDEN', 'Akses ditolak: Izin tidak cukup.');
+  }
+
+  if (!asset.photoUrl) {
+    throw new AppError(404, 'NOT_FOUND', 'Foto aset tidak ditemukan');
+  }
+
+  const resolvedPath = resolveSafePhotoAbsolutePath(asset.photoUrl);
+
+  try {
+    await fs.promises.access(resolvedPath, fs.constants.R_OK);
+  } catch {
+    throw new AppError(404, 'NOT_FOUND', 'File foto aset tidak ditemukan');
+  }
+
+  return resolvedPath;
 };
 
 export const generateAssetQrPng = async (id: string): Promise<Buffer> => {

@@ -18,6 +18,7 @@ router.use(authenticate);
 
 router.get('/', requireRole(['ADMIN', 'IT_STAFF']), validateQuery(assetQuerySchema), assetController.getAll);
 router.get('/:id/qr.png', requireRole(['ADMIN', 'IT_STAFF']), assetController.getQrPng);
+router.get('/:id/photo', requireRole(['ADMIN', 'IT_STAFF', 'EMPLOYEE']), assetController.getPhoto);
 router.get('/:id', requireRole(['ADMIN', 'IT_STAFF']), assetController.getById);
 
 router.post('/', requireRole(['ADMIN', 'IT_STAFF']), validate(createAssetSchema), assetController.create);

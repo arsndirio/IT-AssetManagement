@@ -10,7 +10,7 @@ import fs from 'fs';
 
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    const dir = path.join(__dirname, '../../uploads/assets');
+    const dir = path.join(assetService.resolveUploadRoot(), 'assets');
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
@@ -50,6 +50,15 @@ export const getQrPng = asyncHandler(async (req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Content-Length', String(buffer.length));
   return res.status(200).end(buffer);
+});
+
+export const getPhoto = asyncHandler(async (req: Request, res: Response) => {
+  const filePath = await assetService.getAssetPhotoPath(req.params.id, {
+    userId: req.user?.userId,
+    roleName: req.user?.roleName,
+  });
+  res.setHeader('Cache-Control', 'no-store');
+  return res.sendFile(filePath);
 });
 
 export const create = asyncHandler(async (req: Request, res: Response) => {

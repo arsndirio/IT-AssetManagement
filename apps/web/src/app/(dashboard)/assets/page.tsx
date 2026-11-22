@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import {
   Table, Button, Modal, Form, Input, InputNumber, Select, DatePicker,
   Space, Popconfirm, Tag, Upload, message, Timeline, Tabs, Dropdown,
-  Skeleton, Empty, Tooltip, Collapse, Pagination, Image, Descriptions
+  Skeleton, Empty, Tooltip, Collapse, Pagination, Descriptions
 } from 'antd';
 import {
   PlusOutlined, EditOutlined, DeleteOutlined, SearchOutlined,
@@ -25,6 +25,7 @@ import {
   downloadAssetQrPng
 } from '@/hooks/use-assets';
 import AssetQrImage from '@/components/AssetQrImage';
+import AssetPhotoImage from '@/components/AssetPhotoImage';
 import { useCancelMaintenanceRecord } from '@/hooks/use-maintenance';
 import ReasonModal from '@/components/ReasonModal';
 import WarrantyStatusBadge from '@/components/WarrantyStatusBadge';
@@ -91,14 +92,6 @@ function StatusBadge({ status }: { status: string }) {
     </span>
   );
 }
-
-const API_ORIGIN = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3003/api').replace(/\/api\/?$/, '');
-
-const resolveAssetPhotoUrl = (photoUrl?: string | null): string | null => {
-  if (!photoUrl) return null;
-  if (/^https?:\/\//i.test(photoUrl)) return photoUrl;
-  return `${API_ORIGIN}${photoUrl.startsWith('/') ? '' : '/'}${photoUrl}`;
-};
 
 const CONDITION_CONFIG: Record<string, { label: string; color: string }> = {
   NEW:     { label: 'Baru (NEW)',     color: 'cyan' },
@@ -743,43 +736,17 @@ export default function AssetsPage() {
         title: 'Foto',
         key: 'photoUrl',
         width: 64,
-        render: (_: any, record: any) => {
-          const src = resolveAssetPhotoUrl(record.photoUrl);
-          if (!src) {
-            return (
-              <div
-                title="Belum ada foto"
-                style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 6,
-                  border: `1px dashed ${c.border}`,
-                  backgroundColor: c.bg,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: c.textMuted,
-                }}
-              >
-                <PictureOutlined style={{ fontSize: 16 }} />
-              </div>
-            );
-          }
-          return (
-            <Image
-              src={src}
-              alt={record.model}
-              width={40}
-              height={40}
-              style={{
-                objectFit: 'cover',
-                borderRadius: 6,
-                border: `1px solid ${c.border}`,
-                display: 'block',
-              }}
-            />
-          );
-        },
+        render: (_: any, record: any) => (
+          <AssetPhotoImage
+            assetId={record.id}
+            photoUrl={record.photoUrl}
+            alt={record.model}
+            width={40}
+            height={40}
+            borderRadius={6}
+            placeholderIconSize={16}
+          />
+        ),
       },
       {
         title: 'Asset Tag',
@@ -1492,32 +1459,16 @@ export default function AssetsPage() {
               children: assetHistoryData ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 16, paddingTop: 8 }}>
                   <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-                    {resolveAssetPhotoUrl(assetHistoryData.photoUrl) ? (
-                      <Image
-                        src={resolveAssetPhotoUrl(assetHistoryData.photoUrl)!}
-                        alt={assetHistoryData.model}
-                        width={200}
-                        height={150}
-                        style={{ objectFit: 'cover', borderRadius: 8, border: `1px solid ${c.border}` }}
-                      />
-                    ) : (
-                      <div style={{
-                        width: 200,
-                        height: 150,
-                        borderRadius: 8,
-                        border: `1px dashed ${c.border}`,
-                        backgroundColor: c.bg,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: c.textMuted,
-                        gap: 6,
-                      }}>
-                        <PictureOutlined style={{ fontSize: 28 }} />
-                        <span style={{ fontSize: 12 }}>Belum ada foto</span>
-                      </div>
-                    )}
+                    <AssetPhotoImage
+                      assetId={assetHistoryData.id}
+                      photoUrl={assetHistoryData.photoUrl}
+                      alt={assetHistoryData.model}
+                      width={200}
+                      height={150}
+                      borderRadius={8}
+                      placeholderIconSize={28}
+                      placeholderLabel="Belum ada foto"
+                    />
                     <div style={{ flex: 1, minWidth: 260 }}>
                       <Descriptions bordered size="small" column={1}>
                         <Descriptions.Item label="Asset Tag">
