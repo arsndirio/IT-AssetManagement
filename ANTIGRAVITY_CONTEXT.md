@@ -1,92 +1,77 @@
-# IT Asset Management System — Panduan Konteks Teknis
+# ANTIGRAVITY CONTEXT — IT Asset Management System
 
-Dokumen ini adalah acuan hidup untuk arsitektur, aturan teknis yang mengikat, dan status pengembangan codebase.
-
----
-
-## 1. Status Fase Saat Ini
-
-- **Fase selesai:**
-  - **Fase 0A**: Inisialisasi Git monorepo, penghentian kebocoran hash password, proteksi endpoint `GET` dengan satu guard `requireRole`, penghapusan UUID role hardcoded di frontend, dan generator password acak sekali tampil untuk karyawan baru.
-  - **Fase 0B**: Sinkronisasi skema lewat migration korektif (`20261119040300_sync_schema_drift`), penyatuan singleton `PrismaClient`, konsistensi `seed.ts` (user `IT_STAFF` & record maintenance seed), dan penyatuan logika maintenance di `maintenance.service.ts`.
-  - **Fase 0C**: Error handling terpusat (`AppError`, `asyncHandler`, global error handler di `app.ts`), alignment env/CORS/port (`3003`/`3000`), hygiene logging Winston, dan pembaruan dokumentasi.
-- **Fase berikutnya:** **Fase 1 — Pengembangan & Penyempurnaan Fitur** (Audit Log, halaman `/reports` + export penuh/CSV, QR Code, mekanisme refresh token, workflow status `DAMAGED`/`LOST`/`RETIRED`, serta automated test suite).
-- **Catatan:** `PROJECT_STATUS.md` di root adalah snapshot historis hasil audit read-only 2026-11-19 dan tidak diubah.
+Dokumen konteks internal ini merangkum status akhir seluruh fase implementasi, keputusan arsitektural yang mengikat, perintah verifikasi standar, serta backlog pengembangan opsional pasca-rilis `v1.0.0`.
 
 ---
 
-## 2. Keputusan Arsitektur yang Mengikat
+## 1. Status Fase Implementasi (Lengkap & Terverifikasi)
 
-1. **Invariant Kepemilikan Aset (`assets.assigned_to_id`)**:
-   - `assignedToId != null` ⟺ `status = ASSIGNED` ⟺ tepat `1` baris `asset_assignments` aktif (`returnedDate = null`).
-2. **Maintenance "Detach at Start" (`maintenance.service.ts`)**:
-   - `maintenance.service.ts` adalah pemilik tunggal alur `startMaintenance` dan `completeMaintenance`.
-   - Semua jalur masuk maintenance (`POST /api/assets/:id/maintenance/start` dan `POST /api/portal/report-issue`) otomatis menutup `asset_assignments` aktif (`[Auto-Return] Maintenance`), mengosongkan `assignedToId = null`, mengubah status aset menjadi `UNDER_MAINTENANCE`, membuat `MaintenanceRecord` berstatus `IN_PROGRESS`, dan mencatat `AssetHistory` (`MAINTENANCE_STARTED`).
-   - Penyelesaian maintenance (`completeMaintenance`) memvalidasi `completionDate >= maintenanceDate`, mengubah aset `UNDER_MAINTENANCE` → `AVAILABLE` (`assignedToId = null`), dan mencatat `AssetHistory` (`MAINTENANCE_COMPLETED`). Karyawan harus di-assign ulang setelah perbaikan selesai.
-   - `DELETE /api/maintenance/:id` ditolak `409 CONFLICT` bila record masih berstatus `IN_PROGRESS`.
-3. **Aturan Perubahan Skema Database**:
-   - **DILARANG keras menggunakan `prisma db push`.** Semua perubahan skema wajib melalui `prisma migrate dev` (development) dan `prisma migrate deploy` (staging/production).
-4. **Singleton `PrismaClient`**:
-   - Seluruh akses database di `apps/api/src` wajib mengimpor instance tunggal dari `apps/api/src/prisma/client.ts`. Dilarang membuat `new PrismaClient()` baru di service atau controller.
-5. **Satu Middleware RBAC (`requireRole`)**:
-   - Seluruh otorisasi role di backend menggunakan `authenticate` (`middlewares/auth.middleware.ts`) dan `requireRole` (`middlewares/role.guard.ts`).
-6. **Error Handling Terpusat & Kontrak Envelope API**:
-   - Service/controller melempar `AppError(statusCode, code, message, details?)` dan controller dibungkus `asyncHandler`.
-   - Global error handler di `apps/api/src/app.ts` adalah satu-satunya pemilik format response error (`AppError`, `ZodError` → `400`, Prisma `P2002` → `409`, `P2025` → `404`, unknown error → log via Winston + HTTP `500` pesan generik tanpa stack/error mentah ke client).
-   - Envelope tetap dipertahankan:
-     - Sukses: `{ success: true, data, message?, pagination? }`
-     - Error: `{ success: false, error: { code, message, details? } }`
-7. **Port Kanonik & CORS**:
-   - API: `3003` (`PORT` di `apps/api/.env`), Web: `3000`, `NEXT_PUBLIC_API_URL=http://localhost:3003/api`.
-   - CORS di `apps/api/src/app.ts` membaca `env.FRONTEND_URL` (comma-separated, default `http://localhost:3000`) dengan `credentials: true`.
+| Fase | Ruang Lingkup | Status |
+|---|---|---|
+| **0A–0C** | Inisialisasi Git, perbaikan schema drift via migrasi SQL terstruktur, hardening endpoint auth/users/employees, unifikasi komponen UI & pagination | **Selesai** |
+| **0D** | Pemisahan operasional `Maintenance` dan perbaikan awal UI konsistensi | **Selesai** |
+| **1A** | Domain asset lifecycle state machine, transaksi atomik, penjagaan Invariant 1 (`ASSIGNED`) & Invariant 2 (`UNDER_MAINTENANCE`), FK `asset_transfers` | **Selesai** |
+| **1B** | Modul Asset Transfer (`transferAsset` custody / relokasi / kombinasi) beserta UI dan riwayat | **Selesai** |
+| **1C** | Modul Maintenance lengkap (`create`, `update`, `complete`, `cancel`, statistik & filter) | **Selesai** |
+| **1D** | Akurasi Dashboard berbasis agregasi Prisma `groupBy` (`assetsByStatus` 6 status, `assetsByCategory`) tanpa client-side `useAssets()` | **Selesai** |
+| **1E** | Autentikasi modern: JWT access in-memory + opaque refresh token cookie `HttpOnly` (`refresh_sessions` SHA-256) dengan rotasi & reuse detection | **Selesai** |
+| **2A** | Audit Log system-wide append-only (`audit_logs`) terintegrasi transaksi mutasi + redaksi key sensitif + halaman `/audit-logs` (`ADMIN`-only) | **Selesai** |
+| **2B** | Reporting server-side (`GET /api/reports/assets?format=csv|xlsx|pdf`, max row guard) & penghapusan `xlsx`/`jspdf` dari frontend | **Selesai** |
+| **2C** | Auto yearly `assetTag` (`AST-YYYY-NNN`) retry-safe, immutability tag, endpoint QR PNG (`/api/assets/:id/qr.png`), detail aset & cetak label (`/assets/[id]/label`) | **Selesai** |
+| **2D** | Derived Warranty Management berbasis tanggal-saja (`EXPIRING_SOON` <=30h, `EXPIRED`, `ACTIVE`, `NO_WARRANTY`), filter backend, `warrantySummary`, dan halaman `/warranty` | **Selesai** |
+| **3A** | Infrastruktur test formal Vitest + Supertest (`app.ts` vs `server.ts`, guard DB `'test'`, factory fixtures, 5 unit + 12 integrasi suite = 51 test) | **Selesai** |
+| **3B** | Security & hygiene pass: `/api/assets/:id/photo` terautentikasi + path-traversal guard, `CORP: same-origin`, `express-rate-limit` auth routes, standarisasi error ID, hapus `lucide-react`, `SECURITY.md` | **Selesai** |
+| **3C** | Dataset demo deterministik (`seed-demo.ts`), skrip cek invariant (`verify-invariants.ts`), `.nvmrc` Node 24, root scripts, CI `.github/workflows/ci.yml`, dokumentasi final & checklist rilis | **Selesai** |
 
 ---
 
-## 3. Cara Menjalankan & Memverifikasi
+## 2. Keputusan Arsitektural & Kontrak Mengikat
+
+1. **Envelope Respons JSON Kanonik**:
+   - Seluruh endpoint JSON mengikuti envelope kanonik `AppError` (`success: false, code, message`) atau response helper (`success: true, data, meta?`), dengan pesan user-facing berbahasa Indonesia dan kode error tetap berbahasa Inggris.
+   - Pengecualian biner eksplisit (dengan `Cache-Control: no-store` & tanpa ETag basi): `/api/reports/assets`, `/api/assets/:id/qr.png`, dan `/api/assets/:id/photo`.
+2. **Prisma Singleton & Guard Database**:
+   - Runtime API menggunakan singleton `apps/api/src/prisma/client.ts`.
+   - Perubahan skema wajib melalui migrasi Prisma (`migrate deploy` / `migrate dev`), dilarang menggunakan `prisma db push`. Saat ini terdapat **4 file migrasi** di `apps/api/prisma/migrations/`.
+   - Suite test wajib menggunakan database terpisah (`DATABASE_URL_TEST`) yang namanya mengandung substring `"test"` (ditegakkan di `tests/helpers/test-env-loader.ts` & `tests/helpers/test-db.ts`).
+3. **Invariant Data Inti**:
+   - **Invariant 1**: `asset.status === 'ASSIGNED'` ⇔ `asset.assignedToId != null` ⇔ tepat 1 `AssetAssignment` dengan `returnedDate IS NULL` dan `employeeId === asset.assignedToId`.
+   - **Invariant 2**: `asset.status === 'UNDER_MAINTENANCE'` ⇔ tepat 1 `MaintenanceRecord` dengan `status === 'IN_PROGRESS'`.
+   - Aset yang di-soft-delete (`deletedAt != null`) wajib terlepas dari holder, assignment aktif, dan maintenance `IN_PROGRESS`, serta tidak terekspos pada query operasional maupun export.
+4. **Model Keamanan & Sesi**:
+   - Tidak ada token di `localStorage`; access token hanya di memori Zustand, refresh token opaque di cookie `HttpOnly; SameSite=Strict; Path=/api/auth`.
+   - Foto aset tidak lagi dilayani sebagai static route `/uploads`; seluruh akses gambar melewati `GET /api/assets/:id/photo`.
+   - Log audit (`audit_logs`) append-only, ikut transaksi DB, dan melewati `redactSensitive()` secara rekursif.
+
+---
+
+## 3. Perintah Operasional & Verifikasi Standar
 
 ```bash
-# 1. Setup & migrasi (dari root)
-pnpm install
+# Install & generate Prisma Client
+pnpm install --frozen-lockfile
 pnpm --filter api prisma:generate
+
+# Jalankan migrasi & seed minimal / demo kaya (non-production)
 pnpm --filter api db:deploy
 pnpm --filter api prisma:seed
+pnpm --filter api db:seed:demo
+pnpm --filter api db:seed:demo:force
 
-# 2. Jalankan dev server (API: 3003, Web: 3000)
-pnpm dev
-
-# 3. Build semua workspace
+# Cek kualitas & pengujian
+pnpm --filter api db:verify:invariants
+pnpm lint
+pnpm typecheck
+pnpm test
 pnpm build
-
-# 4. Jalankan skrip uji integrasi manual (saat API berjalan)
-cd apps/api
-API_BASE_URL=http://localhost:3003 npx ts-node tests/critical-asset-flow.test.ts
 ```
 
 ---
 
-## 4. Ringkasan Status 12 Fitur Rencana
+## 4. Backlog Pengembangan Opsional (Pasca-v1.0.0)
 
-| No | Fitur | Kondisi Terkini |
-|---|---|---|
-| 1 | Authentication & RBAC | Login JWT access token + `requireRole` aktif; **belum ada** refresh token endpoint & evaluasi `Role.permissions`. |
-| 2 | Dashboard Ringkasan | KPI, Recharts Pie/Bar, aktivitas terbaru, widget garansi 30 hari; catatan: chart dashboard masih memakai default pagination `useAssets()`. |
-| 3 | Asset Management | CRUD, search, filter status/kategori, server pagination, upload foto, soft delete; **belum ada** sorting & preview foto. |
-| 4 | Asset Assignment + Histori | Assign & Return atomik + tabel `asset_assignments` + UI riwayat modal. |
-| 5 | Asset Transfer + Histori | Transfer antar karyawan atomik + `asset_transfers` + `asset_histories`; **belum ada** transfer lokasi/departemen & UI riwayat transfer. |
-| 6 | Maintenance Records | Unified service `maintenance.service.ts`, portal report-issue, halaman `/maintenance` + statistik; belum ada form create/edit/detail manual di `/maintenance`. |
-| 7 | Asset Lifecycle | Guard transaksi untuk `AVAILABLE` ↔ `ASSIGNED` ↔ `UNDER_MAINTENANCE`; belum ada workflow khusus `DAMAGED`, `LOST`, `RETIRED`. |
-| 8 | Warranty Management | Input `warrantyExpiry` & widget 30 hari di dashboard; belum ada modul/filter garansi khusus. |
-| 9 | Master Data & Employees | CRUD lengkap Departments, Locations, Categories, Brands, Vendors, Employees (password acak sekali tampil). |
-| 10 | QR Code / Asset Tag | Hanya input string manual `assetTag`; QR generator/scanner belum dibuat. |
-| 11 | Audit Log | Tabel `audit_logs` siap di skema, belum ada penulisan maupun UI log aktivitas. |
-| 12 | Reporting + Export | Export Excel/PDF halaman aktif tersedia di `/assets`; `/reports` masih placeholder dan export CSV belum ada. |
-
----
-
-## 5. Langkah Berikutnya (Menuju Fase 1)
-
-1. Lengkapi workflow siklus hidup `DAMAGED`, `LOST`, `RETIRED` (beserta guard penghapusan/pelepasan assignment dan restriksi `RETIRED` khusus `ADMIN`).
-2. Implementasikan pencatatan `AuditLog` (`audit_logs`) untuk aksi kritikal dan halaman viewer Audit Log (khusus `ADMIN`).
-3. Bangun halaman `/reports` beserta export keseluruhan data terfilter (CSV, Excel, PDF) dan perbaiki agregasi chart dashboard.
-4. Implementasikan generator & cetak QR Code untuk `assetTag` serta refresh token flow (`POST /api/auth/refresh` + interceptor Axios).
-5. Tambahkan test suite otomatis (unit & integrasi) dan manfaatkan `packages/shared` untuk tipe & formatter bersama.
+- Integrasi store Redis untuk `express-rate-limit` pada skenario deployment multi-instance.
+- Dukungan penyimpanan foto berbasis object storage (S3 / MinIO / GCS) menggantikan disk lokal.
+- Pengiriman notifikasi email / webhook terjadwal untuk peringatan garansi `EXPIRING_SOON`.
+- Pemindai QR Code kamera berbasis browser langsung dari antarmuka aplikasi.
+- Evaluasi izin granular `Role.permissions` bila di kemudian hari dibutuhkan role kustom di luar `ADMIN` / `IT_STAFF` / `EMPLOYEE`.

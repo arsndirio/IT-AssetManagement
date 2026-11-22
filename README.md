@@ -1,6 +1,42 @@
 # IT Asset Management System
 
-Sistem manajemen aset IT internal perusahaan berbasis web, dibangun dalam arsitektur monorepo menggunakan Next.js (frontend) dan Express.js + Prisma + PostgreSQL (backend).
+Sistem manajemen aset TI internal perusahaan berbasis web dalam arsitektur monorepo menggunakan **Next.js (App Router)** pada frontend dan **Express.js + Prisma ORM + PostgreSQL** pada backend. Dirancang untuk melacak siklus hidup aset dari pengadaan, penugasan karyawan, transfer antar pemegang/lokasi, pemeliharaan, monitoring garansi, pelaporan ekspor dokumen, QR labeling, hingga audit trail append-only.
+
+---
+
+## Fitur Utama (12 Modul Terimplementasi)
+
+1. **Autentikasi & Manajemen Sesi Modern**
+   - Access token JWT berumur pendek (`15m`) disimpan in-memory (Zustand store; tidak ada token di `localStorage`).
+   - Refresh token opaque acak disematkan pada cookie **`HttpOnly; SameSite=Strict; Path=/api/auth`**, hanya hash SHA-256 yang disimpan di tabel `refresh_sessions`, dilengkapi **token rotation atomik** dan **reuse detection** (revoke seluruh `familyId` bila token bekas dipakai ulang).
+   - Rate limiting IP pada `/api/auth/login`, `/api/auth/refresh`, dan `/api/auth/logout` dengan header standar `RateLimit-*` dan HTTP `429 RATE_LIMITED`.
+2. **Role-Based Access Control (RBAC)**
+   - Tiga role aktif (`ADMIN`, `IT_STAFF`, `EMPLOYEE`) ditegakkan di backend melalui `authenticate` + `requireRole` dan guard rute di frontend.
+3. **Dashboard Analitik Server-Side**
+   - Kartu KPI real-time, grafik Donut (`assetsByStatus` selalu lengkap 6 status) dan Bar (`assetsByCategory` lengkap termasuk kategori bernilai `0`) langsung dari agregasi Prisma `groupBy` (`deletedAt: null`), ringkasan garansi (`warrantySummary`), dan aktivitas terbaru.
+4. **Manajemen Aset (CRUD, Soft Delete & Upload Foto Aman)**
+   - Pencarian, filter multi-kriteria (`status`, `categoryId`, `warrantyStatus`), sorting, dan pagination server-side.
+   - Auto-generate `assetTag` tahunan (`AST-YYYY-NNN`) dengan retry konkurensi `P2002` serta proteksi immutability `assetTag` saat update.
+   - Foto aset disimpan di `UPLOAD_DIR` dan disajikan **hanya lewat endpoint terautentikasi** `GET /api/assets/:id/photo` (cek kepemilikan `EMPLOYEE`, `CORP: same-origin`, dan guard path-traversal).
+5. **Mesin Lifecycle Aset & Penjagaan Invariant DB**
+   - Seluruh transisi status dikendalikan melalui `src/domain/asset-lifecycle.ts` (`assign`, `return`, `transfer`, `maintenance/start`, `maintenance/complete`, `maintenance/cancel`, `mark-damaged`, `mark-lost`, `restore`, terminal `retire` khusus `ADMIN`).
+   - Mutasi dijalankan secara atomik (`prisma.$transaction`) menjaga **Invariant 1** (`ASSIGNED ⇔ assignedToId != null ⇔ 1 assignment aktif`) dan **Invariant 2** (`UNDER_MAINTENANCE ⇔ 1 maintenance IN_PROGRESS`).
+6. **Assignment & Custodial History**
+   - Penugasan (`assign`) dan pengembalian (`return`) atomik dengan penutupan record `AssetAssignment` serta pencatatan `AssetHistory`.
+7. **Transfer Aset (Custody & Relokasi Lokasi)**
+   - Mendukung pemindahan pemegang (`fromEmployeeId -> toEmployeeId`), relokasi lokasi (`fromLocationId -> toLocationId`), atau kombinasi keduanya sekaligus sambil menutup/membuka assignment secara atomik bila aset berstatus `ASSIGNED`.
+8. **Manajemen Maintenance**
+   - Memulai maintenance (memutus assignment aktif via pola *detach-at-start*), pembaruan catatan teknisi/vendor/biaya, penyelesaian (`COMPLETED -> AVAILABLE`), serta pembatalan (`CANCELLED -> AVAILABLE`).
+9. **Master Data & Manajemen User/Karyawan**
+   - CRUD Departemen, Lokasi, Kategori Aset, Brand, Vendor, dan Karyawan (termasuk pembuat password acak sekali tampil) serta manajemen user khusus `ADMIN` tanpa kebocoran field hash password.
+10. **Employee Portal (`/employee-portal/my-assets`)**
+    - Karyawan dapat memantau perangkat yang sedang ditugaskan kepadanya dan melaporkan kerusakan langsung (`report-issue`) ke antrean maintenance.
+11. **QR Code & Halaman Detail / Cetak Label**
+    - Generasi PNG QR Code server-side (`GET /api/assets/:id/qr.png` memuat `${APP_PUBLIC_URL}/assets/:id`), tampilan blob terautentikasi pada detail `/assets/[id]`, dan layout label siap cetak `/assets/[id]/label`.
+12. **Monitoring Garansi, Reporting Server-Side & Audit Log Append-Only**
+    - Status garansi dihitung server berbasis tanggal-saja (`EXPIRING_SOON` 0–30 hari, `EXPIRED`, `ACTIVE`, `NO_WARRANTY`) dengan halaman `/warranty`.
+    - Export laporan inventaris 14 kolom dalam format **CSV**, **XLSX** (`exceljs`), dan **PDF** (`pdfkit`) dari backend (`GET /api/reports/assets`) dengan `Cache-Control: no-store`.
+    - Audit log system-wide append-only (`audit_logs`) ikut transaksi mutasi + redaksi rekursif field sensitif (`password|token|secret|hash`), dapat ditinjau oleh `ADMIN` melalui `/audit-logs`.
 
 ---
 
@@ -8,27 +44,69 @@ Sistem manajemen aset IT internal perusahaan berbasis web, dibangun dalam arsite
 
 | Layer | Teknologi | Versi Utama |
 |---|---|---|
-| Monorepo & Package Manager | Turborepo + pnpm | Turborepo `^2.0.0`, pnpm `8.15.0` |
-| Backend Runtime & Framework | Node.js + TypeScript + Express.js | Express `^4.18.2`, TypeScript `^5.3.3` |
+| Monorepo & Task Runner | Turborepo + pnpm | Turborepo `^2.0.0`, pnpm `8.15.0` |
+| Runtime | Node.js | `24` (`.nvmrc`, `engines: >=24 <25`) |
+| Backend Framework | Express.js + TypeScript | Express `^4.18.2`, TypeScript `^5.3.3` |
 | Database & ORM | PostgreSQL + Prisma ORM | PostgreSQL `14+`, Prisma `^5.7.0` |
-| Autentikasi & Keamanan | JWT (`jsonwebtoken`), `bcrypt`, `helmet`, `cors`, Zod | `zod ^3.22.4` |
-| Logging & Upload | Winston + Multer (disk storage lokal) | `winston ^3.11.0`, `multer ^1.4.5-lts.1` |
+| Keamanan & Validasi | `jsonwebtoken`, `bcrypt`, `cookie-parser`, `helmet`, `cors`, `express-rate-limit`, `zod` | Zod `^3.22.4` |
+| Dokumen, QR & Upload | `exceljs`, `pdfkit`, `qrcode`, `multer`, `winston` | ExcelJS `^4.4.0`, PDFKit `^0.21.0`, QRCode `^1.5.4` |
+| Testing Backend | Vitest + Supertest | Vitest `^5.1.1`, Supertest `^7.3.2` |
 | Frontend Framework | Next.js (App Router) + React | Next.js `14.0.4`, React `18.3.1` |
-| UI & Chart | Ant Design + Tailwind CSS + Recharts | `antd ^6.6.5`, Tailwind `^4`, `recharts ^3.10.1` |
-| State & Data Fetching | TanStack React Query + Zustand + Axios | React Query `^5.104.0`, Zustand `^5.0.15` |
-| Export Client-Side | SheetJS (`xlsx`), `jspdf`, `jspdf-autotable` | `xlsx ^0.18.5`, `jspdf ^4.2.1` |
+| UI, Ikon & Chart | Ant Design + `@ant-design/icons` + Tailwind CSS + Recharts | Antd `^6.6.5`, Tailwind `^4`, Recharts `^3.10.1` |
+| State & Data Fetching | TanStack React Query + Zustand + Axios + `dayjs` | React Query `^5.104.0`, Zustand `^5.0.15` |
+
+---
+
+## Arsitektur Singkat
+
+```text
+it-asset-management/
+├── .github/workflows/ci.yml      # Pipeline CI GitHub Actions (Postgres 14 + Lint + Typecheck + Test + Build)
+├── apps/
+│   ├── api/                      # Backend Express + Prisma
+│   │   ├── prisma/
+│   │   │   ├── schema.prisma     # 15 model + 4 migration SQL terverifikasi
+│   │   │   ├── seed.ts           # Seed minimal awal (3 role, 3 akun demo, 8 aset)
+│   │   │   └── seed-demo.ts      # Dataset demo kaya (>=30 aset, 10 employee, transfer, maintenance, audit)
+│   │   ├── scripts/
+│   │   │   └── verify-invariants.ts  # Verifikasi konsistensi Invariant 1 & 2, duplikat, dan orphan records
+│   │   ├── src/
+│   │   │   ├── app.ts            # Konfigurasi Express (Helmet CORP same-origin, CORS, cookie-parser, routes)
+│   │   │   ├── server.ts         # Bootstrap HTTP server
+│   │   │   ├── config/           # Validasi environment variables dengan Zod (env.ts)
+│   │   │   ├── domain/           # Logika murni (asset-lifecycle, warranty, audit-actions)
+│   │   │   ├── middlewares/      # Auth JWT, requireRole, Zod validation, rate-limit auth
+│   │   │   ├── controllers/      # Adapter HTTP request & envelope respons kanonik
+│   │   │   ├── services/         # Logika bisnis & transaksi Prisma
+│   │   │   ├── validators/       # Skema input Zod
+│   │   │   └── routes/           # Definisi rute API (/api/*)
+│   │   └── tests/                # 17 file test (5 unit + 12 integrasi Supertest) terhadap it_asset_test
+│   └── web/                      # Frontend Next.js 14 App Router
+│       └── src/
+│           ├── app/              # (auth)/login, (dashboard)/*, employee-portal/my-assets
+│           ├── components/       # AssetQrImage, AssetPhoto, StatusBadge, ErrorBoundary, dll.
+│           ├── hooks/            # React Query hooks + blob URL fetcher terautentikasi
+│           ├── lib/              # Axios instance + auto-refresh queue interceptor
+│           └── stores/           # Zustand in-memory auth store
+├── docs/
+│   ├── RELEASE_CHECKLIST.md      # Panduan rilis manual pasca-3C
+│   └── screenshots/SHOT_LIST.md  # Daftar target tangkapan layar UI
+├── .nvmrc                        # Pin runtime Node.js 24
+├── SECURITY.md                   # Kontrol keamanan, cookie SameSite, CORP, & audit trail
+└── LICENSE                       # Lisensi MIT
+```
 
 ---
 
 ## Prasyarat
 
-- **Node.js** versi `18+`
-- **pnpm** versi `8.15+` (`npm install -g pnpm`)
-- **PostgreSQL** versi `14+`
+- **Node.js**: versi `24` (disarankan menggunakan `nvm use` agar sesuai `.nvmrc`)
+- **pnpm**: versi `8.15.0` (`corepack enable` atau `npm install -g pnpm@8.15.0`)
+- **PostgreSQL**: versi `14+` berjalan di `localhost:5432` (atau host DB yang dikonfigurasi)
 
 ---
 
-## Langkah Setup & Menjalankan Lokal
+## Quick Setup (Lingkungan Lokal Baru)
 
 ### 1. Install Dependencies
 
@@ -36,31 +114,23 @@ Sistem manajemen aset IT internal perusahaan berbasis web, dibangun dalam arsite
 pnpm install
 ```
 
-### 2. Konfigurasi Environment Variables
+### 2. Siapkan Environment Variables
 
-Salin file contoh konfigurasi pada masing-masing aplikasi:
+Salin file template konfigurasi tanpa memasukkan kredensial nyata ke Git:
 
-**Backend (`apps/api/.env`):**
 ```bash
 cp apps/api/.env.example apps/api/.env
-```
-Sesuaikan nilai `DATABASE_URL`, `JWT_SECRET`, dan `JWT_REFRESH_SECRET` (minimal 32 karakter acak untuk secret JWT).
-
-**Frontend (`apps/web/.env.local`):**
-```bash
 cp apps/web/.env.example apps/web/.env.local
 ```
-Pastikan `NEXT_PUBLIC_API_URL="http://localhost:3003/api"` mengarah ke port kanonik backend.
 
-### 3. Siapkan Database PostgreSQL
+Pastikan pada `apps/api/.env`:
+- `DATABASE_URL` mengarah ke database pengembangan Anda (mis. `it_asset_db`).
+- `DATABASE_URL_TEST` mengarah ke database pengujian terpisah yang mengandung kata **`test`** (mis. `it_asset_test`).
+- `JWT_SECRET` diisi string acak minimal 32 karakter (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`).
 
-Buat database kosong di PostgreSQL (sesuai nama database di `DATABASE_URL`, misalnya `it_asset_db`):
+### 3. Buat Database, Migrasi, dan Seed Awal
 
-```sql
-CREATE DATABASE it_asset_db;
-```
-
-### 4. Generate Prisma Client, Jalankan Migrasi, dan Seed Data Awal
+Buat database di PostgreSQL (`it_asset_db`), lalu jalankan:
 
 ```bash
 pnpm --filter api prisma:generate
@@ -68,116 +138,78 @@ pnpm --filter api db:deploy
 pnpm --filter api prisma:seed
 ```
 
-> **Catatan:** Untuk pengembangan perubahan skema ke depan, gunakan `pnpm --filter api db:migrate` (`prisma migrate dev`), bukan `prisma db push`.
-
-### 5. Jalankan Development Server
-
-Dari root project:
+### 4. Jalankan Server Pengembangan
 
 ```bash
 pnpm dev
 ```
 
-Atau jalankan secara terpisah:
-
-```bash
-pnpm --filter api dev
-pnpm --filter web dev
-```
-
-| Layanan | URL Default |
-|---|---|
-| Frontend (Web) | `http://localhost:3000` |
-| Backend (API) | `http://localhost:3003` (`GET /api/health`) |
+| Layanan | URL Default | Keterangan |
+|---|---|---|
+| Frontend Web | `http://localhost:3000` | Next.js App Router |
+| Backend API | `http://localhost:3003` | Healthcheck: `GET /api/health` |
 
 ---
 
-## Kredensial Demo (`Development Seed Only`)
+## Dataset Demo Kaya & Verifikasi Invariant
 
-Akun berikut dibuat otomatis oleh `apps/api/prisma/seed.ts` **hanya untuk keperluan development dan pengujian lokal** (ganti password sebelum digunakan di lingkungan selain lokal):
+Untuk kebutuhan demo atau evaluasi dengan **32 aset aktif (+1 contoh soft-delete)**, **10 karyawan lintas 6 departemen**, **seluruh 6 status aset**, **seluruh 4 status garansi**, **6 transfer**, **10 record maintenance**, dan **audit logs sampel bebas data sensitif**:
 
-| Role | Email | Password | Akses Utama |
+```bash
+# Pada database kosong (ditolak otomatis bila DB sudah terisi atau NODE_ENV=production):
+pnpm --filter api db:seed:demo
+
+# Untuk truncate tabel aplikasi CASCADE & reseed ulang saat development:
+pnpm --filter api db:seed:demo:force
+
+# Cek konsistensi seluruh invariant database:
+pnpm --filter api db:verify:invariants
+```
+
+### Kredensial Akun Demo (*Development Seed Only*)
+
+> **Peringatan:** Password di bawah hanya berlaku untuk seed development/demo lokal. Jangan gunakan di environment produksi atau staging terbuka.
+
+| Role | Email | Password | Akses |
 |---|---|---|---|
-| `ADMIN` | `admin@company.com` | `Admin123!` | Akses penuh seluruh modul & manajemen user |
-| `IT_STAFF` | `itstaff@company.com` | `Itstaff123!` | Manajemen aset, assignment, transfer, maintenance |
+| `ADMIN` | `admin@company.com` | `Admin123!` | Akses penuh semua modul termasuk Users & Audit Log |
+| `IT_STAFF` | `itstaff@company.com` | `Itstaff123!` | Operasional aset, assignment, transfer, maintenance, report, QR |
 | `EMPLOYEE` | `karyawan@company.com` | `Karyawan123!` | Portal karyawan (`/employee-portal/my-assets`) |
 
-> Karyawan baru yang dibuat melalui halaman `/employees` akan mendapatkan password acak sekali tampil (14 karakter) dari sistem.
+---
+
+## Script Pengujian, Kualitas & Build
+
+| Perintah | Deskripsi |
+|---|---|
+| `pnpm lint` | Menjalankan ESLint pada aplikasi frontend (`apps/web`) |
+| `pnpm typecheck` | Menjalankan `tsc --noEmit` pada backend & frontend |
+| `pnpm test` | Menjalankan 17 suite Vitest (`51` unit & integrasi test) pada `apps/api` terhadap database uji `DATABASE_URL_TEST` |
+| `pnpm build` | Build produksi backend (`tsc` -> `apps/api/dist`) dan frontend (`next build` -> `apps/web/.next`) |
+| `pnpm --filter api db:verify:invariants` | Memeriksa Invariant 1 & 2, duplikat assignment/maintenance aktif, dan record yatim |
+
+> **Catatan Database Test:** Test suite backend dilengkapi guard wajib yang menolak berjalan apabila nama database pada `DATABASE_URL_TEST` / `DATABASE_URL` tidak mengandung substring `"test"`.
 
 ---
 
-## Environment Variables
+## Keamanan & Rilis
 
-### Backend (`apps/api/.env`)
-
-| Variabel | Wajib | Default / Contoh | Deskripsi |
-|---|---|---|---|
-| `DATABASE_URL` | Ya | `postgresql://postgres:password@localhost:5432/it_asset_db?schema=public` | Connection string PostgreSQL |
-| `JWT_SECRET` | Ya | *(min. 32 karakter)* | Secret penandatangan access token |
-| `JWT_REFRESH_SECRET` | Ya | *(min. 32 karakter)* | Secret penandatangan refresh token |
-| `JWT_ACCESS_EXPIRY` | Tidak | `15m` | Masa berlaku access token |
-| `JWT_REFRESH_EXPIRY` | Tidak | `7d` | Masa berlaku refresh token |
-| `PORT` | Tidak | `3003` | Port HTTP server backend |
-| `NODE_ENV` | Tidak | `development` | `development` \| `production` \| `test` |
-| `FRONTEND_URL` | Tidak | `http://localhost:3000` | Daftar origin CORS yang diizinkan (dukung koma untuk lebih dari satu origin) |
-| `UPLOAD_DIR` | Tidak | `./uploads` | Direktori penyimpanan upload foto aset |
-| `MAX_FILE_SIZE` | Tidak | `5242880` | Batas ukuran file upload dalam bytes (5MB) |
-
-### Frontend (`apps/web/.env.local`)
-
-| Variabel | Wajib | Default / Contoh | Deskripsi |
-|---|---|---|---|
-| `NEXT_PUBLIC_API_URL` | Tidak | `http://localhost:3003/api` | Base URL backend API |
-| `NEXT_PUBLIC_APP_NAME` | Tidak | `IT Asset Management System` | Nama aplikasi |
-| `NEXT_PUBLIC_APP_VERSION` | Tidak | `1.0.0` | Versi aplikasi |
+- Detail arsitektur autentikasi cookie `HttpOnly`, rate limiting, `trust proxy`, endpoint foto terautentikasi, dan redaksi audit log terdokumentasi di [**SECURITY.md**](./SECURITY.md).
+- Daftar langkah manual menjelang rilis pertama (`v1.0.0`) tersedia di [**docs/RELEASE_CHECKLIST.md**](./docs/RELEASE_CHECKLIST.md).
+- Panduan pengambilan screenshot manual UI tersedia di [**docs/screenshots/SHOT_LIST.md**](./docs/screenshots/SHOT_LIST.md).
 
 ---
 
-## Status Fitur Saat Ini (Jujur & Aktual)
+## Limitasi Aktual (Jujur)
 
-| Fitur | Status | Keterangan Aktual |
-|---|---|---|
-| Autentikasi & RBAC | Berjalan (parsial) | Login JWT access token & role guard `requireRole` aktif untuk `ADMIN`, `IT_STAFF`, `EMPLOYEE`. **Belum ada:** endpoint refresh token & evaluasi granular `Role.permissions`. |
-| Dashboard Ringkasan | Berjalan | Statistik status aset, grafik Pie/Bar, aktivitas terbaru, dan daftar garansi habis dalam 30 hari. |
-| Manajemen Aset | Berjalan (parsial) | CRUD, search, filter status/kategori, pagination server-side, upload foto, soft delete. **Belum ada:** sorting tabel, preview foto di UI, form `DAMAGED`/`LOST`. |
-| Assignment & Return | Berjalan | Assign/return atomik dengan `$transaction` dan riwayat peminjaman. |
-| Transfer Aset | Berjalan (parsial) | Transfer antar karyawan tercatat di `asset_transfers` & `asset_histories`. **Belum ada:** transfer lokasi/departemen dan tab riwayat transfer di UI. |
-| Manajemen Maintenance | Berjalan | Mulai maintenance (admin & portal lapor kerusakan karyawan dengan pola *detach at start*), selesaikan maintenance (`COMPLETED` → `AVAILABLE`), statistik & filter. |
-| Master Data & Employees | Berjalan | CRUD Departemen, Lokasi, Kategori, Brand, Vendor, dan Karyawan (beserta generate password acak sekali tampil). |
-| Employee Portal | Berjalan | Karyawan dapat melihat aset yang dipinjam dan melaporkan kerusakan (`/employee-portal/my-assets`). |
-| Reporting & Export | Parsial | Export Excel/PDF halaman aktif tersedia di `/assets`. Halaman `/reports` masih berupa placeholder; export CSV belum tersedia. |
-| Audit Log Sistem | **Belum tersedia** | Tabel `audit_logs` ada di skema DB, namun pencatatan dan halaman tampilannya belum diimplementasikan. |
-| QR Code / Asset Tag | **Belum tersedia** | Hanya input manual string `assetTag`; generator dan scanner QR Code belum ada. |
+- **Cookie `SameSite=Strict`**: Pengaturan default mengasumsikan frontend dan backend berada pada *same site* (mis. reverse proxy domain yang sama atau `localhost`). Deployment cross-domain memerlukan HTTPS + penyesuaian `SameSite=None; Secure` + konfigurasi origin CORS eksplisit.
+- **Store Rate Limiting In-Memory**: `express-rate-limit` memakai memory store bawaan per proses Node; deployment multi-instance disarankan memakai shared store (mis. Redis) serta konfigurasi `trust proxy` eksplisit jika berada di balik reverse proxy.
+- **Penyimpanan Foto Disk Lokal**: File upload foto aset disimpan pada filesystem lokal (`UPLOAD_DIR`). Deployment skala multi-container memerlukan shared persistent volume atau migrasi ke object storage (S3/MinIO).
+- **RBAC Berbasis Role (`ADMIN` / `IT_STAFF` / `EMPLOYEE`)**: Kolom `Role.permissions` belum digunakan sebagai evaluator permission matrix granular per aksi.
+- **Cakupan Garansi & QR**: Belum tersedia pengiriman notifikasi email/webhook otomatis saat garansi akan habis maupun kamera QR scanner built-in di dalam aplikasi web (pemindaian QR menggunakan kamera/scanner eksternal yang membuka URL `/assets/:id`).
 
 ---
 
-## Hak Akses per Role
+## Lisensi
 
-| Endpoint / Modul | ADMIN | IT_STAFF | EMPLOYEE |
-|---|---|---|---|
-| Dashboard (`GET /api/dashboard/stats`) | ✅ | ✅ | ❌ (`403`) |
-| Baca Aset & Master Data (`GET`) | ✅ | ✅ | ❌ (`403`) |
-| Buat / Edit / Assign / Return / Transfer / Maintenance Aset | ✅ | ✅ | ❌ (`403`) |
-| Hapus Aset / Maintenance / Employee / Kelola Master Data (`POST`/`PUT`/`DELETE`) | ✅ | ❌ (`403`) | ❌ (`403`) |
-| Manajemen User (`/users`, `/api/users/*`) | ✅ | ❌ (`403`) | ❌ (`403`) |
-| Employee Portal (`/api/portal/*`) | ✅ *(via token valid)* | ✅ *(via token valid)* | ✅ |
-
----
-
-## Build Production
-
-```bash
-pnpm build
-```
-
-Untuk menjalankan hasil build production:
-```bash
-pnpm --filter api start
-pnpm --filter web start
-```
-
----
-
-## License
-
-MIT
+Proyek ini dirilis di bawah lisensi [MIT](./LICENSE).
