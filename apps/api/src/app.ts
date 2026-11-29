@@ -36,6 +36,14 @@ app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 
 // Routes
+app.get('/', (_req, res) => {
+  res.json({
+    status: 'OK',
+    service: 'IT Asset Management API',
+    health: '/api/health',
+  });
+});
+
 app.use('/api', routes);
 
 // 404 handler
