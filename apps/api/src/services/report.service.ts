@@ -6,7 +6,11 @@ import { AppError } from '../utils/app-error';
 import { AUDIT_ACTIONS, AUDIT_RESOURCE_TYPES } from '../domain/audit-actions';
 import { buildWarrantyFilterWhere, deriveWarrantyStatus } from '../domain/warranty';
 import { AuditContext, recordAudit } from './audit.service';
-import { ReportFormat, ReportQueryInput } from '../validators/report.validator';
+import {
+  ReportFormat,
+  ReportPreviewQueryInput,
+  ReportQueryInput,
+} from '../validators/report.validator';
 
 export const MAX_EXPORT_ROWS = 10000;
 
@@ -252,6 +256,80 @@ const MIME_BY_FORMAT: Record<ReportFormat, string> = {
   pdf: 'application/pdf',
 };
 
+const ASSET_REPORT_INCLUDE = {
+  category: { select: { name: true } },
+  brand: { select: { name: true } },
+  location: { select: { name: true } },
+  assignedTo: {
+    select: {
+      user: { select: { fullName: true } },
+    },
+  },
+  vendor: { select: { name: true } },
+} satisfies Prisma.AssetInclude;
+
+type AssetWithReportRelations = Prisma.AssetGetPayload<{
+  include: typeof ASSET_REPORT_INCLUDE;
+}>;
+
+const mapAssetToExportRow = (asset: AssetWithReportRelations, now: Date): AssetExportRow => ({
+  assetTag: asset.assetTag,
+  serialNumber: asset.serialNumber,
+  model: asset.model,
+  category: asset.category?.name || '',
+  brand: asset.brand?.name || '',
+  status: asset.status,
+  condition: asset.condition,
+  location: asset.location?.name || '',
+  holder: asset.assignedTo?.user?.fullName || '',
+  purchaseDate: formatIsoDate(asset.purchaseDate),
+  purchasePrice:
+    asset.purchasePrice !== null && asset.purchasePrice !== undefined
+      ? Number(asset.purchasePrice)
+      : null,
+  warrantyExpiry: formatIsoDate(asset.warrantyExpiry),
+  warrantyStatus: deriveWarrantyStatus(asset.warrantyExpiry, now),
+  vendor: asset.vendor?.name || '',
+});
+
+export const previewAssetsReport = async (query: ReportPreviewQueryInput) => {
+  const now = new Date();
+  const where = buildAssetReportWhere(query, now);
+  const page = query.page;
+  const limit = query.limit;
+
+  const [total, agg, assets] = await Promise.all([
+    prisma.asset.count({ where }),
+    prisma.asset.aggregate({
+      where,
+      _sum: { purchasePrice: true },
+    }),
+    prisma.asset.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { assetTag: 'asc' }],
+      skip: (page - 1) * limit,
+      take: limit,
+      include: ASSET_REPORT_INCLUDE,
+    }),
+  ]);
+
+  const rows = assets.map((asset) => mapAssetToExportRow(asset, now));
+
+  return {
+    rows,
+    columns: REPORT_COLUMNS.map((c) => ({ key: c.key, header: c.header })),
+    meta: {
+      page,
+      limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+      maxExportRows: MAX_EXPORT_ROWS,
+      exceedsMaxExport: total > MAX_EXPORT_ROWS,
+      totalPurchaseValue: Number(agg._sum.purchasePrice ?? 0),
+    },
+  };
+};
+
 export const exportAssetsReport = async (
   query: ReportQueryInput,
   auditCtx?: AuditContext
@@ -271,38 +349,10 @@ export const exportAssetsReport = async (
   const assets = await prisma.asset.findMany({
     where,
     orderBy: [{ createdAt: 'desc' }, { assetTag: 'asc' }],
-    include: {
-      category: { select: { name: true } },
-      brand: { select: { name: true } },
-      location: { select: { name: true } },
-      assignedTo: {
-        select: {
-          user: { select: { fullName: true } },
-        },
-      },
-      vendor: { select: { name: true } },
-    },
+    include: ASSET_REPORT_INCLUDE,
   });
 
-  const rows: AssetExportRow[] = assets.map((asset) => ({
-    assetTag: asset.assetTag,
-    serialNumber: asset.serialNumber,
-    model: asset.model,
-    category: asset.category?.name || '',
-    brand: asset.brand?.name || '',
-    status: asset.status,
-    condition: asset.condition,
-    location: asset.location?.name || '',
-    holder: asset.assignedTo?.user?.fullName || '',
-    purchaseDate: formatIsoDate(asset.purchaseDate),
-    purchasePrice:
-      asset.purchasePrice !== null && asset.purchasePrice !== undefined
-        ? Number(asset.purchasePrice)
-        : null,
-    warrantyExpiry: formatIsoDate(asset.warrantyExpiry),
-    warrantyStatus: deriveWarrantyStatus(asset.warrantyExpiry, now),
-    vendor: asset.vendor?.name || '',
-  }));
+  const rows: AssetExportRow[] = assets.map((asset) => mapAssetToExportRow(asset, now));
 
   const appliedFilters: Record<string, unknown> = {};
   if (query.search) appliedFilters.search = query.search;

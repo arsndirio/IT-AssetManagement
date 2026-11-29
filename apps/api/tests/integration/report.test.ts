@@ -107,4 +107,73 @@ describe('Integration: Server-Side Reports Export', () => {
       countSpy.mockRestore();
     }
   });
+
+  it('previews filtered 14-column report data with pagination, denies EMPLOYEE, and does not write audit log', async () => {
+    const master = await createMasterDataBundle();
+    const otherCat = await createCategory('Monitor Preview Cat');
+    const employee = await createUser({ email: 'rep-emp@test.local', roleName: 'EMPLOYEE' });
+    const empToken = (await loginViaApi(employee.user.email, employee.plainPassword)).accessToken!;
+
+    for (let i = 1; i <= 5; i++) {
+      await createAsset({
+        model: `Preview Laptop ${i}`,
+        status: AssetStatus.AVAILABLE,
+        purchasePrice: 10000000,
+        categoryId: master.category.id,
+        brandId: master.brand.id,
+        locationId: master.location.id,
+        createdBy: adminId,
+      });
+    }
+    await createAsset({
+      model: 'Preview Monitor Filtered Out',
+      status: AssetStatus.ASSIGNED,
+      purchasePrice: 5000000,
+      categoryId: otherCat.id,
+      brandId: master.brand.id,
+      locationId: master.location.id,
+      createdBy: adminId,
+    });
+    await createAsset({
+      model: 'Preview Soft Deleted',
+      status: AssetStatus.AVAILABLE,
+      purchasePrice: 9999999,
+      categoryId: master.category.id,
+      brandId: master.brand.id,
+      locationId: master.location.id,
+      createdBy: adminId,
+      deletedAt: new Date(),
+    });
+
+    // EMPLOYEE role is forbidden
+    const forbiddenRes = await request(app)
+      .get('/api/reports/assets/preview')
+      .set('Authorization', `Bearer ${empToken}`);
+    expect(forbiddenRes.status).toBe(403);
+
+    // Filtered preview with pagination
+    const res = await request(app)
+      .get(`/api/reports/assets/preview?categoryId=${master.category.id}&status=AVAILABLE&page=1&limit=3`)
+      .set('Authorization', `Bearer ${adminToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data.columns).toHaveLength(14);
+    expect(res.body.data.rows).toHaveLength(3);
+    expect(res.body.data.meta).toEqual({
+      page: 1,
+      limit: 3,
+      total: 5,
+      totalPages: 2,
+      maxExportRows: MAX_EXPORT_ROWS,
+      exceedsMaxExport: false,
+      totalPurchaseValue: 50000000,
+    });
+
+    // Preview must NOT write any EXPORT_REPORT audit entry
+    const exportAudits = await prisma.auditLog.count({
+      where: { action: 'EXPORT_REPORT' },
+    });
+    expect(exportAudits).toBe(0);
+  });
 });

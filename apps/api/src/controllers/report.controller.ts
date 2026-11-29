@@ -1,8 +1,21 @@
 import { Request, Response } from 'express';
 import { asyncHandler } from '../utils/async-handler';
+import { sendSuccess } from '../utils/response';
 import { getAuditContext } from '../services/audit.service';
 import * as reportService from '../services/report.service';
-import { ReportQueryInput } from '../validators/report.validator';
+import {
+  ReportPreviewQueryInput,
+  ReportQueryInput,
+} from '../validators/report.validator';
+
+export const previewAssetsReport = asyncHandler(async (req: Request, res: Response) => {
+  const result = await reportService.previewAssetsReport(
+    req.query as unknown as ReportPreviewQueryInput
+  );
+
+  res.setHeader('Cache-Control', 'no-store');
+  return sendSuccess(res, result);
+});
 
 export const exportAssetsReport = asyncHandler(async (req: Request, res: Response) => {
   const result = await reportService.exportAssetsReport(

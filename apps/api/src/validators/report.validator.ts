@@ -12,11 +12,7 @@ const isoDateString = z
 export const REPORT_FORMATS = ['csv', 'xlsx', 'pdf'] as const;
 export type ReportFormat = (typeof REPORT_FORMATS)[number];
 
-export const reportQuerySchema = z.object({
-  format: z.enum(REPORT_FORMATS, {
-    required_error: 'Export format is required (csv, xlsx, pdf)',
-    invalid_type_error: 'Export format must be one of: csv, xlsx, pdf',
-  }),
+const reportFilterSchema = z.object({
   search: z
     .string()
     .trim()
@@ -44,4 +40,17 @@ export const reportQuerySchema = z.object({
   purchaseDateTo: z.preprocess(emptyToUndefined, isoDateString.optional()),
 });
 
+export const reportQuerySchema = reportFilterSchema.extend({
+  format: z.enum(REPORT_FORMATS, {
+    required_error: 'Export format is required (csv, xlsx, pdf)',
+    invalid_type_error: 'Export format must be one of: csv, xlsx, pdf',
+  }),
+});
+
+export const reportPreviewQuerySchema = reportFilterSchema.extend({
+  page: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).default(1)),
+  limit: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(100).default(20)),
+});
+
 export type ReportQueryInput = z.infer<typeof reportQuerySchema>;
+export type ReportPreviewQueryInput = z.infer<typeof reportPreviewQuerySchema>;
