@@ -96,8 +96,12 @@ export function LandingPage() {
 
           <div className={styles.navActions}>
             {isAuthenticated && user && (
-              <span className={styles.userName} title={user.email}>
-                {user.fullName}
+              <span
+                className={styles.userChip}
+                title={`Aktif sebagai ${user.fullName} (${user.email})`}
+              >
+                <span className={styles.userStatusDot} aria-hidden="true" />
+                <span className={styles.userName}>{user.fullName}</span>
               </span>
             )}
             <Link href={appTargetHref} className={styles.btnPrimary}>
@@ -129,6 +133,15 @@ export function LandingPage() {
           <a href="#hak-akses" className={styles.navLink} onClick={() => setMobileMenuOpen(false)}>
             Hak Akses
           </a>
+          {isAuthenticated && user && (
+            <span
+              className={styles.userChip}
+              title={`Aktif sebagai ${user.fullName} (${user.email})`}
+            >
+              <span className={styles.userStatusDot} aria-hidden="true" />
+              <span className={styles.userName}>{user.fullName}</span>
+            </span>
+          )}
           <Link href={appTargetHref} className={styles.btnPrimary} onClick={() => setMobileMenuOpen(false)}>
             {appCtaLabel}
           </Link>

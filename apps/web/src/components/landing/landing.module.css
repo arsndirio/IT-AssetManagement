@@ -69,11 +69,32 @@
   gap: 12px;
 }
 
+.userChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px 0 10px;
+  border-radius: 999px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  width: fit-content;
+}
+
+.userStatusDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 0 2.5px rgba(16, 185, 129, 0.18);
+  flex-shrink: 0;
+}
+
 .userName {
   font-size: 13px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  max-width: 180px;
+  font-weight: 600;
+  color: #334155;
+  max-width: 160px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -86,17 +107,19 @@
   height: 36px;
   padding: 0 16px;
   border-radius: 8px;
-  background: var(--bg-ink);
+  background: #0284c7;
   color: #ffffff;
   font-size: 13.5px;
   font-weight: 600;
   text-decoration: none;
-  transition: background-color 0.15s ease;
+  box-shadow: 0 1px 2px rgba(2, 132, 199, 0.18);
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .btnPrimary:hover {
-  background: #1e293b;
+  background: #0369a1;
   color: #ffffff;
+  box-shadow: 0 4px 12px rgba(2, 132, 199, 0.22);
 }
 
 .btnPrimaryLg {
