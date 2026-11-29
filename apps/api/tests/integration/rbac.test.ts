@@ -89,6 +89,13 @@ describe('Integration: RBAC Enforcement Matrix', () => {
     expect(
       (await request(app).get('/api/employees').set('Authorization', `Bearer ${staffToken}`)).status
     ).toBe(200);
+    const empUpdateRes = await request(app)
+      .put(`/api/employees/${emp.employee.id}`)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({ position: 'Updated Position', email: 'hijacked-email@test.local' });
+    expect(empUpdateRes.status).toBe(200);
+    expect(empUpdateRes.body.data.position).toBe('Updated Position');
+    expect(empUpdateRes.body.data.user.email).toBe('rbac-target-emp@test.local');
     expect(
       (
         await request(app)

@@ -1,6 +1,5 @@
-import { redirect } from 'next/navigation';
+import { LandingPage } from '@/components/landing/LandingPage';
 
 export default function Home() {
-  // Sederhanakan dengan langsung redirect ke login untuk saat ini
-  redirect('/login');
+  return <LandingPage />;
 }

@@ -163,25 +163,25 @@ function ReportsContent() {
   };
 
   return (
-    <div className="space-y-6">
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <Card
         title="Asset Inventory Report"
         extra={
-          <Text type="secondary" className="text-xs">
+          <Text type="secondary" style={{ fontSize: 12 }}>
             Export server-side seluruh data terfilter (maks. 10.000 baris)
           </Text>
         }
-        className="shadow-sm"
+        style={{ borderRadius: 12, border: '1px solid #e2e8f0' }}
       >
-        <div className="space-y-5">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           <Row gutter={[16, 16]}>
             <Col xs={24} md={12} lg={8}>
-              <div className="text-xs font-medium text-gray-600 mb-1">
+              <div style={{ fontSize: 12.5, fontWeight: 600, color: '#475569', marginBottom: 6 }}>
                 Kata Kunci (Model / Asset Tag / Serial Number)
               </div>
               <Input
                 allowClear
-                prefix={<SearchOutlined className="text-gray-400" />}
+                prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
                 placeholder="Cari aset..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -189,7 +189,9 @@ function ReportsContent() {
             </Col>
 
             <Col xs={24} md={12} lg={8}>
-              <div className="text-xs font-medium text-gray-600 mb-1">Status Aset</div>
+              <div style={{ fontSize: 12.5, fontWeight: 600, color: '#475569', marginBottom: 6 }}>
+                Status Aset
+              </div>
               <Select
                 allowClear
                 placeholder="Semua Status"
@@ -201,7 +203,9 @@ function ReportsContent() {
             </Col>
 
             <Col xs={24} md={12} lg={8}>
-              <div className="text-xs font-medium text-gray-600 mb-1">Kategori</div>
+              <div style={{ fontSize: 12.5, fontWeight: 600, color: '#475569', marginBottom: 6 }}>
+                Kategori
+              </div>
               <Select
                 allowClear
                 showSearch
@@ -219,7 +223,9 @@ function ReportsContent() {
             </Col>
 
             <Col xs={24} md={12} lg={8}>
-              <div className="text-xs font-medium text-gray-600 mb-1">Lokasi</div>
+              <div style={{ fontSize: 12.5, fontWeight: 600, color: '#475569', marginBottom: 6 }}>
+                Lokasi
+              </div>
               <Select
                 allowClear
                 showSearch
@@ -237,7 +243,7 @@ function ReportsContent() {
             </Col>
 
             <Col xs={24} md={12} lg={8}>
-              <div className="text-xs font-medium text-gray-600 mb-1">
+              <div style={{ fontSize: 12.5, fontWeight: 600, color: '#475569', marginBottom: 6 }}>
                 Rentang Tanggal Beli
               </div>
               <RangePicker
@@ -249,7 +255,9 @@ function ReportsContent() {
             </Col>
 
             <Col xs={24} md={12} lg={8}>
-              <div className="text-xs font-medium text-gray-600 mb-1">Status Garansi</div>
+              <div style={{ fontSize: 12.5, fontWeight: 600, color: '#475569', marginBottom: 6 }}>
+                Status Garansi
+              </div>
               <Select
                 allowClear
                 placeholder="Semua Status Garansi"
@@ -260,8 +268,10 @@ function ReportsContent() {
               />
             </Col>
 
-            <Col xs={24} md={12} lg={8}>
-              <div className="text-xs font-medium text-gray-600 mb-1">Format File</div>
+            <Col xs={24}>
+              <div style={{ fontSize: 12.5, fontWeight: 600, color: '#475569', marginBottom: 8 }}>
+                Format File
+              </div>
               <Radio.Group
                 value={format}
                 onChange={(e) => setFormat(e.target.value)}
@@ -269,29 +279,45 @@ function ReportsContent() {
                 buttonStyle="solid"
               >
                 <Radio.Button value="csv">
-                  <FileTextOutlined className="mr-1" />
-                  CSV
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <FileTextOutlined />
+                    <span>CSV</span>
+                  </span>
                 </Radio.Button>
                 <Radio.Button value="xlsx">
-                  <FileExcelOutlined className="mr-1" />
-                  XLSX
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <FileExcelOutlined />
+                    <span>XLSX</span>
+                  </span>
                 </Radio.Button>
                 <Radio.Button value="pdf">
-                  <FilePdfOutlined className="mr-1" />
-                  PDF
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <FilePdfOutlined />
+                    <span>PDF</span>
+                  </span>
                 </Radio.Button>
               </Radio.Group>
             </Col>
           </Row>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-gray-100">
-            <Text type="secondary" className="text-xs">
-              Kolom export (14 kolom): Asset Tag, Serial Number, Model, Category, Brand, Status,
-              Condition, Location, Holder, Purchase Date, Purchase Price, Warranty Expiry,
-              Warranty Status, Vendor.
-            </Text>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 16,
+              paddingTop: 16,
+              borderTop: '1px solid #f1f5f9',
+            }}
+          >
+            <div style={{ flex: '1 1 360px', fontSize: 12.5, color: '#64748b', lineHeight: 1.55 }}>
+              <strong style={{ color: '#475569' }}>Cakupan export (14 kolom):</strong> Asset Tag, Serial
+              Number, Model, Category, Brand, Status, Condition, Location, Holder, Purchase Date,
+              Purchase Price, Warranty Expiry, Warranty Status, Vendor.
+            </div>
 
-            <Space>
+            <Space size={10} style={{ flexShrink: 0 }}>
               <Button icon={<ReloadOutlined />} onClick={handleReset} disabled={exporting}>
                 Reset
               </Button>
@@ -300,7 +326,7 @@ function ReportsContent() {
                 icon={<DownloadOutlined />}
                 loading={exporting}
                 onClick={handleExport}
-                style={{ backgroundColor: '#009CCF', borderColor: '#009CCF' }}
+                style={{ backgroundColor: '#0284c7', borderColor: '#0284c7' }}
               >
                 Export {format.toUpperCase()}
               </Button>

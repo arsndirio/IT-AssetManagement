@@ -4,26 +4,11 @@ import { asyncHandler } from '../utils/async-handler';
 import { AppError } from '../utils/app-error';
 import * as assetService from '../services/asset.service';
 import { getAuditContext } from '../services/audit.service';
+import { saveAssetPhoto } from '../services/photo-storage.service';
 import multer from 'multer';
-import path from 'path';
-import fs from 'fs';
-
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    const dir = path.join(assetService.resolveUploadRoot(), 'assets');
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    cb(null, dir);
-  },
-  filename: (req, file, cb) => {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
-    cb(null, `asset-${uniqueSuffix}${path.extname(file.originalname)}`);
-  }
-});
 
 export const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
     if (file.mimetype.match(/^image\/(jpg|jpeg|png)$/)) {
@@ -53,12 +38,16 @@ export const getQrPng = asyncHandler(async (req: Request, res: Response) => {
 });
 
 export const getPhoto = asyncHandler(async (req: Request, res: Response) => {
-  const filePath = await assetService.getAssetPhotoPath(req.params.id, {
+  const photo = await assetService.getAssetPhotoResource(req.params.id, {
     userId: req.user?.userId,
     roleName: req.user?.roleName,
   });
   res.setHeader('Cache-Control', 'no-store');
-  return res.sendFile(filePath);
+  if (photo.kind === 'file') {
+    return res.sendFile(photo.filePath);
+  }
+  res.setHeader('Content-Type', photo.contentType);
+  return res.status(200).end(photo.buffer);
 });
 
 export const create = asyncHandler(async (req: Request, res: Response) => {
@@ -86,7 +75,7 @@ export const uploadPhoto = asyncHandler(async (req: Request, res: Response) => {
   if (!req.file) {
     throw new AppError(400, 'BAD_REQUEST', 'Tidak ada foto yang diunggah');
   }
-  const photoUrl = `/uploads/assets/${req.file.filename}`;
+  const photoUrl = await saveAssetPhoto(req.file, assetService.resolveUploadRoot());
   const data = await assetService.updatePhoto(req.params.id, photoUrl, getAuditContext(req));
   return sendSuccess(res, data, 'Photo uploaded successfully');
 });

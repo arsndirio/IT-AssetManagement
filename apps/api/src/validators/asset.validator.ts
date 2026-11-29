@@ -144,11 +144,19 @@ export const startMaintenanceSchema = z.object({
   notes: z.string().min(1, 'Notes are required'),
 });
 
+export const processPendingMaintenanceSchema = z.object({
+  vendorId: z.string().uuid('Invalid vendor ID').optional().or(z.literal('')).transform(v => v === '' ? undefined : v),
+  technician: z.string().optional().or(z.literal('')).transform(v => v === '' ? undefined : v),
+  startDate: z.string().datetime().optional(),
+  notes: z.string().trim().optional().or(z.literal('')).transform(v => v === '' ? undefined : v),
+});
+
 export const completeMaintenanceSchema = z.object({
   endDate: z.string().datetime(),
   cost: z.number().nonnegative().optional().or(z.string().transform(v => v ? Number(v) : undefined)).or(z.null()),
   technician: z.string().optional().or(z.literal('')).transform(v => v === '' ? undefined : v),
   notes: z.string().optional().or(z.literal('')).transform(v => v === '' ? undefined : v),
+  outcome: z.enum(['AVAILABLE', 'DAMAGED']).default('AVAILABLE'),
 });
 
 export const transferAssetSchema = z

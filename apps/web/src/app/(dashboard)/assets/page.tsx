@@ -4,27 +4,24 @@ import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Table, Button, Modal, Form, Input, InputNumber, Select, DatePicker,
-  Space, Popconfirm, Tag, Upload, message, Timeline, Tabs, Dropdown,
-  Skeleton, Empty, Tooltip, Collapse, Pagination, Descriptions
+  Space, Popconfirm, Upload, message, Dropdown,
+  Skeleton, Empty, Tooltip, Collapse, Pagination, Radio, Alert
 } from 'antd';
 import {
   PlusOutlined, EditOutlined, DeleteOutlined, SearchOutlined,
   UploadOutlined, PictureOutlined, UserAddOutlined, RollbackOutlined,
-  ClockCircleOutlined, ToolOutlined, CheckCircleOutlined,
-  ExportOutlined,
+  ToolOutlined, CheckCircleOutlined,
   SwapOutlined, MoreOutlined, ReloadOutlined, CaretRightOutlined,
   WarningOutlined, QuestionCircleOutlined, StopOutlined,
   CloseCircleOutlined, UndoOutlined, MinusCircleOutlined,
-  QrcodeOutlined, PrinterOutlined, DownloadOutlined, EyeOutlined
+  EyeOutlined
 } from '@ant-design/icons';
 import {
   useAssets, useCreateAsset, useUpdateAsset, useDeleteAsset,
-  useUploadAssetPhoto, useAssignAsset, useReturnAsset, useAssetById,
+  useUploadAssetPhoto, useAssignAsset, useReturnAsset,
   useStartMaintenance, useCompleteMaintenance, useTransferAsset,
-  useMarkAssetDamaged, useMarkAssetLost, useRestoreAsset, useRetireAsset,
-  downloadAssetQrPng
+  useMarkAssetDamaged, useMarkAssetLost, useRestoreAsset, useRetireAsset
 } from '@/hooks/use-assets';
-import AssetQrImage from '@/components/AssetQrImage';
 import AssetPhotoImage from '@/components/AssetPhotoImage';
 import { useCancelMaintenanceRecord } from '@/hooks/use-maintenance';
 import ReasonModal from '@/components/ReasonModal';
@@ -91,20 +88,6 @@ function StatusBadge({ status }: { status: string }) {
       {cfg.label}
     </span>
   );
-}
-
-const CONDITION_CONFIG: Record<string, { label: string; color: string }> = {
-  NEW:     { label: 'Baru (NEW)',     color: 'cyan' },
-  GOOD:    { label: 'Baik (GOOD)',    color: 'green' },
-  FAIR:    { label: 'Cukup (FAIR)',   color: 'blue' },
-  POOR:    { label: 'Kurang (POOR)',  color: 'orange' },
-  DAMAGED: { label: 'Rusak (DAMAGED)', color: 'red' },
-};
-
-function ConditionBadge({ condition }: { condition?: string | null }) {
-  if (!condition) return <span>-</span>;
-  const cfg = CONDITION_CONFIG[condition] ?? { label: condition, color: 'default' };
-  return <Tag color={cfg.color} style={{ margin: 0 }}>{cfg.label}</Tag>;
 }
 
 // ─── Status Tabs ──────────────────────────────────────────────────────────────
@@ -228,19 +211,15 @@ export default function AssetsPage() {
   const [isUploadModalOpen, setIsUploadModalOpen]         = useState(false);
   const [isAssignModalOpen, setIsAssignModalOpen]         = useState(false);
   const [isReturnModalOpen, setIsReturnModalOpen]         = useState(false);
-  const [isHistoryModalOpen, setIsHistoryModalOpen]       = useState(false);
   const [isStartMaintModalOpen, setIsStartMaintModalOpen] = useState(false);
   const [isCompleteMaintModalOpen, setIsCompleteMaintModalOpen] = useState(false);
   const [isTransferModalOpen, setIsTransferModalOpen]     = useState(false);
   const [reasonAction, setReasonAction]                   = useState<ReasonActionType | null>(null);
-  const [qrModalAsset, setQrModalAsset]                   = useState<any>(null);
-  const [downloadingQr, setDownloadingQr]                 = useState(false);
 
   // ── Entity state ──
   const [editingId, setEditingId]           = useState<string | null>(null);
   const [uploadingId, setUploadingId]       = useState<string | null>(null);
   const [activeAsset, setActiveAsset]       = useState<any>(null);
-  const [historyAssetId, setHistoryAssetId] = useState<string | null>(null);
   const [fileList, setFileList]             = useState<any[]>([]);
 
   // ── Filter / pagination / sort state ──
@@ -291,7 +270,6 @@ export default function AssetsPage() {
   const { data: locations,   isLoading: isLoadingLocs }      = useLocations();
   const { data: vendors,     isLoading: isLoadingVendors }   = useVendors();
   const { data: employees,   isLoading: isLoadingEmployees } = useEmployees();
-  const { data: assetHistoryData, isLoading: isLoadingHistory } = useAssetById(historyAssetId);
   const { user } = useAuthStore();
   const isAdmin = user?.role?.name === 'ADMIN';
 
@@ -439,9 +417,6 @@ export default function AssetsPage() {
     }
   };
 
-  const handleOpenHistoryModal  = (r: any) => { setActiveAsset(r); setHistoryAssetId(r.id); setIsHistoryModalOpen(true); };
-  const handleCloseHistoryModal = () => { setIsHistoryModalOpen(false); setHistoryAssetId(null); };
-
   const handleOpenStartMaintModal    = (r: any) => { setActiveAsset(r); startMaintForm.resetFields(); setIsStartMaintModalOpen(true); };
   const handleStartMaintSubmit       = async (v: any) => {
     try {
@@ -452,10 +427,24 @@ export default function AssetsPage() {
     }
   };
 
-  const handleOpenCompleteMaintModal = (r: any) => { setActiveAsset(r); completeMaintForm.resetFields(); setIsCompleteMaintModalOpen(true); };
+  const handleOpenCompleteMaintModal = (r: any) => {
+    setActiveAsset(r);
+    completeMaintForm.resetFields();
+    completeMaintForm.setFieldsValue({ endDate: dayjs(), outcome: 'AVAILABLE' });
+    setIsCompleteMaintModalOpen(true);
+  };
+  const completeMaintOutcome = Form.useWatch('outcome', completeMaintForm) || 'AVAILABLE';
   const handleCompleteMaintSubmit    = async (v: any) => {
     try {
-      await completeMaintMutation.mutateAsync({ id: activeAsset.id, data: { endDate: v.endDate.toISOString(), cost: v.cost, notes: v.notes } });
+      await completeMaintMutation.mutateAsync({
+        id: activeAsset.id,
+        data: {
+          endDate: v.endDate.toISOString(),
+          cost: v.cost,
+          notes: v.notes,
+          outcome: v.outcome || 'AVAILABLE',
+        },
+      });
       setIsCompleteMaintModalOpen(false);
     } catch {
       // Error toast ditangani oleh mutation hook onError
@@ -495,18 +484,6 @@ export default function AssetsPage() {
     retireMutation.isPending ||
     cancelMaintMutation.isPending;
 
-  // ── Navigate to Server-Side Reports carrying active filters ──
-  const handleNavigateToReports = () => {
-    const params = new URLSearchParams();
-    const activeSearch = (searchText || debouncedSearch).trim();
-    if (activeSearch) params.set('search', activeSearch);
-    if (statusFilter) params.set('status', statusFilter);
-    if (categoryFilter) params.set('categoryId', categoryFilter);
-    if (warrantyFilter) params.set('warrantyStatus', warrantyFilter);
-    const qs = params.toString();
-    router.push(qs ? `/reports?${qs}` : '/reports');
-  };
-
   // ── Reset filters ──
   const handleResetFilters = () => {
     setSearchText('');
@@ -542,9 +519,17 @@ export default function AssetsPage() {
   const buildRowActions = (record: any) => {
     const status = record.status;
 
-    // Baris RETIRED bersifat terminal: tidak ada aksi sama sekali
+    // Baris RETIRED bersifat terminal: hanya tampilkan rincian & riwayat
     if (status === 'RETIRED') {
-      return <span style={{ color: c.textMuted, fontSize: 12 }}>—</span>;
+      return (
+        <Button
+          size="small"
+          icon={<EyeOutlined />}
+          onClick={() => router.push(`/assets/${record.id}`)}
+        >
+          Rincian
+        </Button>
+      );
     }
 
     const primaryActions: React.ReactNode[] = [];
@@ -672,9 +657,6 @@ export default function AssetsPage() {
     }
 
     const commonItems: any[] = [
-      { key: 'detail',  label: 'Lihat Detail', icon: <EyeOutlined />,         onClick: () => router.push(`/assets/${record.id}`) },
-      { key: 'qr',      label: 'QR Code',      icon: <QrcodeOutlined />,      onClick: () => setQrModalAsset(record) },
-      { key: 'history', label: 'Riwayat',      icon: <ClockCircleOutlined />, onClick: () => handleOpenHistoryModal(record) },
       { key: 'upload',  label: 'Upload Foto',  icon: <PictureOutlined />,     onClick: () => handleOpenUploadModal(record.id) },
       { key: 'edit',    label: 'Edit Aset',    icon: <EditOutlined />,        onClick: () => handleOpenModal(record) },
     ];
@@ -716,8 +698,28 @@ export default function AssetsPage() {
     return (
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap' }}>
         {primaryActions}
+        <Button
+          size="small"
+          icon={<EyeOutlined />}
+          onClick={() => router.push(`/assets/${record.id}`)}
+        >
+          Rincian
+        </Button>
         <Dropdown menu={{ items: moreItems }} trigger={['click']} placement="bottomRight">
-          <Button size="small" type="text" icon={<MoreOutlined />} style={{ color: c.textMuted }} />
+          <Tooltip title="Aksi lainnya">
+            <Button
+              size="small"
+              icon={<MoreOutlined />}
+              aria-label="Aksi lainnya"
+              style={{
+                color: '#334155',
+                borderColor: '#cbd5e1',
+                backgroundColor: '#f8fafc',
+              }}
+            >
+              Aksi
+            </Button>
+          </Tooltip>
         </Dropdown>
       </div>
     );
@@ -735,7 +737,7 @@ export default function AssetsPage() {
       {
         title: 'Foto',
         key: 'photoUrl',
-        width: 64,
+        width: 58,
         render: (_: any, record: any) => (
           <AssetPhotoImage
             assetId={record.id}
@@ -752,13 +754,13 @@ export default function AssetsPage() {
         title: 'Asset Tag',
         dataIndex: 'assetTag',
         key: 'assetTag',
-        width: 135,
+        width: 126,
         ...sortProps('assetTag'),
         render: (v: string, record: any) => (
-          <Tooltip title="Lihat detail & riwayat aset">
+          <Tooltip title="Buka rincian, QR code & riwayat aset">
             <button
               type="button"
-              onClick={() => handleOpenHistoryModal(record)}
+              onClick={() => router.push(`/assets/${record.id}`)}
               style={{
                 background: 'none',
                 border: 'none',
@@ -777,84 +779,29 @@ export default function AssetsPage() {
         ),
       },
       {
-        title: 'Nama Aset',
+        title: 'Perangkat',
         dataIndex: 'model',
         key: 'model',
-        width: 210,
-        ellipsis: true,
         ...sortProps('model'),
-        render: (v: string) => (
-          <span style={{ fontWeight: 500, color: c.textPrimary }}>{v}</span>
-        ),
-      },
-      {
-        title: 'Kategori',
-        key: 'category',
-        width: 120,
-        render: (record: any) => (
-          <span style={{ color: c.textSecondary, fontSize: 13 }}>{record.category?.name ?? '-'}</span>
-        ),
-      },
-      {
-        title: 'Merk',
-        key: 'brand',
-        width: 110,
-        render: (record: any) => (
-          <span style={{ color: c.textSecondary, fontSize: 13 }}>{record.brand?.name ?? '-'}</span>
-        ),
-      },
-      {
-        title: 'Lokasi',
-        key: 'location',
-        width: 140,
-        render: (record: any) => (
-          <span style={{ color: c.textSecondary, fontSize: 13 }}>{record.location?.name ?? '-'}</span>
-        ),
-      },
-      {
-        title: 'Kondisi',
-        dataIndex: 'condition',
-        key: 'condition',
-        width: 130,
-        ...sortProps('condition'),
-        render: (v: string) => <ConditionBadge condition={v} />,
-      },
-      {
-        title: 'Tgl Beli',
-        dataIndex: 'purchaseDate',
-        key: 'purchaseDate',
-        width: 115,
-        ...sortProps('purchaseDate'),
-        render: (v: string | null) => (
-          <span style={{ color: c.textSecondary, fontSize: 13 }}>
-            {v ? dayjs(v).format('DD MMM YYYY') : '—'}
-          </span>
-        ),
-      },
-      {
-        title: 'Harga Beli',
-        dataIndex: 'purchasePrice',
-        key: 'purchasePrice',
-        width: 130,
-        ...sortProps('purchasePrice'),
-        render: (v: string | number | null) => (
-          <span style={{ color: c.textSecondary, fontSize: 13 }}>
-            {v != null
-              ? new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(Number(v))
-              : '—'}
-          </span>
+        render: (v: string, record: any) => (
+          <div style={{ minWidth: 150 }}>
+            <div style={{ fontWeight: 600, color: c.textPrimary, lineHeight: 1.3 }}>{v}</div>
+            <div style={{ fontSize: 12, color: c.textMuted, marginTop: 2, lineHeight: 1.3 }}>
+              {[record.brand?.name, record.location?.name].filter(Boolean).join(' · ') || '—'}
+            </div>
+          </div>
         ),
       },
       {
         title: 'Garansi',
         dataIndex: 'warrantyExpiry',
         key: 'warrantyExpiry',
-        width: 195,
+        width: 170,
         ...sortProps('warrantyExpiry'),
         render: (v: string | null, record: any) => (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ color: c.textSecondary, fontSize: 13 }}>
-              {v ? dayjs(v).format('DD MMM YYYY') : '—'}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+            <span style={{ color: c.textSecondary, fontSize: 12.5 }}>
+              {v ? dayjs(v).format('DD MMM YYYY') : 'Belum diatur'}
             </span>
             <WarrantyStatusBadge
               status={record.warrantyStatus}
@@ -868,27 +815,25 @@ export default function AssetsPage() {
         title: 'Status',
         dataIndex: 'status',
         key: 'status',
-        width: 120,
-        ...sortProps('status'),
-        render: (_: any, record: any) => <StatusBadge status={record.status} />,
-      },
-      {
-        title: 'Dipinjam Oleh',
-        key: 'assignedTo',
         width: 150,
-        render: (record: any) => (
-          <span style={{ color: c.textSecondary, fontSize: 13 }}>
-            {record.status === 'ASSIGNED' && record.assignedTo?.user?.fullName
-              ? record.assignedTo.user.fullName
-              : <span style={{ color: c.textMuted }}>—</span>}
-          </span>
+        ...sortProps('status'),
+        render: (_: any, record: any) => (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+            <div>
+              <StatusBadge status={record.status} />
+            </div>
+            {record.status === 'ASSIGNED' && record.assignedTo?.user?.fullName && (
+              <span style={{ color: c.textMuted, fontSize: 12 }}>
+                {record.assignedTo.user.fullName}
+              </span>
+            )}
+          </div>
         ),
       },
       {
         title: 'Aksi',
         key: 'action',
-        width: 250,
-        fixed: 'right' as const,
+        width: 265,
         render: (_: any, record: any) => buildRowActions(record),
       },
     ];
@@ -919,7 +864,7 @@ export default function AssetsPage() {
           columns={columns}
           dataSource={items}
           rowKey="id"
-          scroll={{ x: 1810 }}
+          scroll={{ x: 'max-content' }}
           onChange={handleTableSortChange}
           size="small"
           pagination={false}
@@ -951,9 +896,6 @@ export default function AssetsPage() {
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <Button icon={<ExportOutlined />} onClick={handleNavigateToReports}>
-            Export Laporan
-          </Button>
           <Button
             type="primary"
             icon={<PlusOutlined />}
@@ -1167,8 +1109,22 @@ export default function AssetsPage() {
                 <Option value="DAMAGED">Rusak (DAMAGED)</Option>
               </Select>
             </Form.Item>
-            <Form.Item name="purchaseDate"   label="Tanggal Beli"><DatePicker style={{ width: '100%' }} format="YYYY-MM-DD" /></Form.Item>
-            <Form.Item name="warrantyExpiry" label="Expired Garansi">    <DatePicker style={{ width: '100%' }} format="YYYY-MM-DD" /></Form.Item>
+            <Form.Item name="purchaseDate" label="Tanggal Beli">
+              <DatePicker
+                style={{ width: '100%' }}
+                format={['YYYY-MM-DD', 'DD-MM-YYYY', 'DD/MM/YYYY']}
+                needConfirm={false}
+                placeholder="Pilih atau ketik (YYYY-MM-DD)"
+              />
+            </Form.Item>
+            <Form.Item name="warrantyExpiry" label="Expired Garansi">
+              <DatePicker
+                style={{ width: '100%' }}
+                format={['YYYY-MM-DD', 'DD-MM-YYYY', 'DD/MM/YYYY']}
+                needConfirm={false}
+                placeholder="Pilih atau ketik (YYYY-MM-DD)"
+              />
+            </Form.Item>
             <Form.Item name="purchaseCost"   label="Harga Beli">
               <InputNumber
                 style={{ width: '100%' }}
@@ -1278,8 +1234,43 @@ export default function AssetsPage() {
       <Modal title="Assign Aset ke Karyawan" open={isAssignModalOpen} onCancel={() => setIsAssignModalOpen(false)} footer={null} destroyOnClose>
         <Form form={assignForm} layout="vertical" onFinish={handleAssignSubmit}>
           <AssetInfoBanner asset={activeAsset} accentColor={c.brand} />
-          <Form.Item name="employeeId" label="Karyawan" rules={[{ required: true, message: 'Wajib pilih karyawan' }]}>
-            <Select loading={isLoadingEmployees} placeholder="Pilih Karyawan" showSearch optionFilterProp="children">
+          <Form.Item
+            name="employeeId"
+            label="Karyawan"
+            rules={[{ required: true, message: 'Wajib pilih karyawan' }]}
+            extra={
+              !isLoadingEmployees && (!employees || employees.length === 0) ? (
+                <div style={{ marginTop: 6, color: '#b45309', fontSize: 12.5 }}>
+                  Belum ada data karyawan. Daftarkan karyawan penerima aset melalui{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAssignModalOpen(false);
+                      router.push('/employees');
+                    }}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      padding: 0,
+                      color: c.brand,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      textDecoration: 'underline',
+                    }}
+                  >
+                    Menu Employees →
+                  </button>
+                </div>
+              ) : undefined
+            }
+          >
+            <Select
+              loading={isLoadingEmployees}
+              placeholder="Pilih Karyawan"
+              showSearch
+              optionFilterProp="children"
+              notFoundContent="Belum ada data karyawan (tambahkan di menu Employees)"
+            >
               {employees?.map((emp: any) => (
                 <Option key={emp.id} value={emp.id}>{emp.user?.fullName} — {emp.department?.name}</Option>
               ))}
@@ -1444,232 +1435,6 @@ export default function AssetsPage() {
         </Form>
       </Modal>
 
-      {/* Riwayat & Detail Aset */}
-      <Modal
-        title={`Detail & Riwayat Aset — ${activeAsset?.model ?? ''}`}
-        open={isHistoryModalOpen} onCancel={handleCloseHistoryModal}
-        footer={null} width={720} destroyOnClose
-      >
-        {isLoadingHistory ? (
-          <Skeleton active paragraph={{ rows: 6 }} style={{ padding: 8 }} />
-        ) : (
-          <Tabs defaultActiveKey="detail" items={[
-            {
-              key: 'detail', label: 'Detail',
-              children: assetHistoryData ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 16, paddingTop: 8 }}>
-                  <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-                    <AssetPhotoImage
-                      assetId={assetHistoryData.id}
-                      photoUrl={assetHistoryData.photoUrl}
-                      alt={assetHistoryData.model}
-                      width={200}
-                      height={150}
-                      borderRadius={8}
-                      placeholderIconSize={28}
-                      placeholderLabel="Belum ada foto"
-                    />
-                    <div style={{ flex: 1, minWidth: 260 }}>
-                      <Descriptions bordered size="small" column={1}>
-                        <Descriptions.Item label="Asset Tag">
-                          <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{assetHistoryData.assetTag}</span>
-                        </Descriptions.Item>
-                        <Descriptions.Item label="Serial Number">
-                          <span style={{ fontFamily: 'monospace' }}>{assetHistoryData.serialNumber}</span>
-                        </Descriptions.Item>
-                        <Descriptions.Item label="Model / Nama">{assetHistoryData.model}</Descriptions.Item>
-                        <Descriptions.Item label="Status"><StatusBadge status={assetHistoryData.status} /></Descriptions.Item>
-                        <Descriptions.Item label="Kondisi"><ConditionBadge condition={assetHistoryData.condition} /></Descriptions.Item>
-                      </Descriptions>
-                    </div>
-                  </div>
-
-                  <Descriptions bordered size="small" column={2}>
-                    <Descriptions.Item label="Kategori">{assetHistoryData.category?.name ?? '-'}</Descriptions.Item>
-                    <Descriptions.Item label="Merk">{assetHistoryData.brand?.name ?? '-'}</Descriptions.Item>
-                    <Descriptions.Item label="Lokasi">{assetHistoryData.location?.name ?? '-'}</Descriptions.Item>
-                    <Descriptions.Item label="Pemegang">
-                      {assetHistoryData.status === 'ASSIGNED' && assetHistoryData.assignedTo?.user?.fullName
-                        ? assetHistoryData.assignedTo.user.fullName
-                        : '—'}
-                    </Descriptions.Item>
-                    <Descriptions.Item label="Vendor">{assetHistoryData.vendor?.name ?? '-'}</Descriptions.Item>
-                    <Descriptions.Item label="Tanggal Beli">
-                      {assetHistoryData.purchaseDate ? dayjs(assetHistoryData.purchaseDate).format('DD MMM YYYY') : '-'}
-                    </Descriptions.Item>
-                    <Descriptions.Item label="Harga Beli">
-                      {assetHistoryData.purchasePrice != null
-                        ? new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(Number(assetHistoryData.purchasePrice))
-                        : '-'}
-                    </Descriptions.Item>
-                    <Descriptions.Item label="Warranty Expiry">
-                      {assetHistoryData.warrantyExpiry ? dayjs(assetHistoryData.warrantyExpiry).format('DD MMM YYYY') : '-'}
-                    </Descriptions.Item>
-                    <Descriptions.Item label="Catatan" span={2}>
-                      {assetHistoryData.notes || '-'}
-                    </Descriptions.Item>
-                  </Descriptions>
-
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 600, color: c.textPrimary, marginBottom: 8 }}>
-                      Spesifikasi Teknis
-                    </div>
-                    {assetHistoryData.specifications &&
-                    typeof assetHistoryData.specifications === 'object' &&
-                    Object.keys(assetHistoryData.specifications).length > 0 ? (
-                      <Descriptions bordered size="small" column={2}>
-                        {Object.entries(assetHistoryData.specifications).map(([specKey, specVal]) => (
-                          <Descriptions.Item key={specKey} label={specKey}>
-                            {String(specVal ?? '-')}
-                          </Descriptions.Item>
-                        ))}
-                      </Descriptions>
-                    ) : (
-                      <div style={{ fontSize: 13, color: c.textMuted }}>Belum ada spesifikasi teknis.</div>
-                    )}
-                  </div>
-                </div>
-              ) : <Empty description="Detail aset tidak ditemukan." style={{ padding: '32px 0' }} />
-            },
-            {
-              key: '1', label: 'Riwayat Assignment',
-              children: assetHistoryData?.assignments?.length > 0 ? (
-                <Timeline style={{ marginTop: 16 }}>
-                  {assetHistoryData.assignments.map((a: any) => (
-                    <Timeline.Item key={a.id} color={a.returnedDate ? 'green' : 'blue'}>
-                      <div style={{ fontWeight: 600, color: c.textPrimary }}>
-                        {a.employee?.user?.fullName ?? 'Unknown'}
-                      </div>
-                      <div style={{ fontSize: 12, color: c.textMuted, marginTop: 4 }}>
-                        Pinjam: {dayjs(a.assignedDate).format('DD MMM YYYY, HH:mm')}
-                      </div>
-                      <div style={{ fontSize: 12, color: c.textMuted }}>
-                        Kembali: {a.returnedDate ? dayjs(a.returnedDate).format('DD MMM YYYY, HH:mm') : <Tag color="processing">Sedang Dipinjam</Tag>}
-                      </div>
-                      {a.notes && (
-                        <div style={{ marginTop: 6, padding: '6px 10px', backgroundColor: c.bg, borderRadius: 4, fontSize: 12, color: c.textSecondary }}>
-                          {a.notes}
-                        </div>
-                      )}
-                    </Timeline.Item>
-                  ))}
-                </Timeline>
-              ) : <Empty description="Belum ada riwayat peminjaman." style={{ padding: '32px 0' }} />
-            },
-            {
-              key: '2', label: 'Riwayat Maintenance',
-              children: assetHistoryData?.maintenance?.length > 0 ? (
-                <Timeline style={{ marginTop: 16 }}>
-                  {assetHistoryData.maintenance.map((m: any) => (
-                    <Timeline.Item key={m.id} color={m.status === 'COMPLETED' ? 'green' : 'orange'}>
-                      <div style={{ fontWeight: 600, color: c.textPrimary }}>{m.vendor?.name ?? 'Internal'}</div>
-                      <div style={{ fontSize: 12, color: c.textMuted, marginTop: 4 }}>
-                        Mulai: {dayjs(m.maintenanceDate).format('DD MMM YYYY')}
-                      </div>
-                      <div style={{ fontSize: 12, color: c.textMuted }}>
-                        Selesai: {m.completionDate ? dayjs(m.completionDate).format('DD MMM YYYY') : <Tag color="warning">Sedang Servis</Tag>}
-                      </div>
-                      {m.cost != null && (
-                        <div style={{ fontSize: 12, color: c.textMuted }}>
-                          Biaya: {new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(Number(m.cost))}
-                        </div>
-                      )}
-                      {m.problemDesc && (
-                        <div style={{ marginTop: 6, padding: '6px 10px', backgroundColor: c.warningBg, borderRadius: 4, fontSize: 12 }}>
-                          <strong>Masalah:</strong> {renderNotes(m.problemDesc)}
-                        </div>
-                      )}
-                      {m.actionTaken && (
-                        <div style={{ marginTop: 4, padding: '6px 10px', backgroundColor: c.successBg, borderRadius: 4, fontSize: 12 }}>
-                          <strong>Hasil Servis:</strong> {renderNotes(m.actionTaken)}
-                        </div>
-                      )}
-                    </Timeline.Item>
-                  ))}
-                </Timeline>
-              ) : <Empty description="Belum ada riwayat maintenance." style={{ padding: '32px 0' }} />
-            },
-            {
-              key: '3', label: 'Timeline',
-              children: assetHistoryData?.histories?.length > 0 ? (
-                <Timeline style={{ marginTop: 16 }}>
-                  {assetHistoryData.histories.map((h: any) => {
-                    const actionCfg = HISTORY_ACTION_LABELS[h.actionType] ?? { label: h.actionType, color: 'blue' };
-                    const meta = h.metadata as Record<string, any> | null;
-                    return (
-                      <Timeline.Item key={h.id} color={actionCfg.color}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                          <Tag color={actionCfg.color} style={{ margin: 0 }}>{actionCfg.label}</Tag>
-                          {meta?.from && meta?.to && (
-                            <span style={{ fontSize: 12, fontFamily: 'monospace', color: c.textSecondary }}>
-                              {meta.from} → {meta.to}
-                            </span>
-                          )}
-                          {meta?.autoReturned && (
-                            <Tag color="orange" style={{ margin: 0 }}>Auto-Return</Tag>
-                          )}
-                        </div>
-                        <div style={{ fontWeight: 500, color: c.textPrimary, marginTop: 6, fontSize: 13 }}>
-                          {h.description}
-                        </div>
-                        {meta?.reason && (
-                          <div style={{ marginTop: 6, padding: '6px 10px', backgroundColor: c.bg, borderRadius: 4, fontSize: 12, color: c.textSecondary }}>
-                            <strong>Alasan:</strong> {String(meta.reason)}
-                          </div>
-                        )}
-                        <div style={{ fontSize: 12, color: c.textMuted, marginTop: 4 }}>
-                          {dayjs(h.createdAt).format('DD MMM YYYY, HH:mm')} · Oleh: {h.actorName || meta?.actor || h.changedBy}
-                        </div>
-                      </Timeline.Item>
-                    );
-                  })}
-                </Timeline>
-              ) : <Empty description="Belum ada timeline perubahan status." style={{ padding: '32px 0' }} />
-            },
-            {
-              key: '4', label: 'Transfer',
-              children: assetHistoryData?.transfers?.length > 0 ? (
-                <Timeline style={{ marginTop: 16 }}>
-                  {assetHistoryData.transfers.map((t: any) => {
-                    const fromEmpName = t.fromEmployee?.user?.fullName;
-                    const toEmpName = t.toEmployee?.user?.fullName;
-                    const fromLocName = t.fromLocation?.name ?? '-';
-                    const toLocName = t.toLocation?.name ?? '-';
-                    const custodyChanged = t.fromEmployeeId !== t.toEmployeeId;
-                    const locChanged = t.fromLocationId !== t.toLocationId;
-                    return (
-                      <Timeline.Item key={t.id} color="purple">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
-                          {custodyChanged && <Tag color="purple" style={{ margin: 0 }}>Pemindahan Pemegang</Tag>}
-                          {locChanged && <Tag color="blue" style={{ margin: 0 }}>Relokasi</Tag>}
-                          {!custodyChanged && !locChanged && <Tag color="default" style={{ margin: 0 }}>Transfer</Tag>}
-                        </div>
-                        {(fromEmpName || toEmpName) && (
-                          <div style={{ fontSize: 13, color: c.textPrimary }}>
-                            Pemegang: <strong>{fromEmpName ?? '—'}</strong> → <strong>{toEmpName ?? '—'}</strong>
-                          </div>
-                        )}
-                        <div style={{ fontSize: 13, color: c.textPrimary, marginTop: 2 }}>
-                          Lokasi: <strong>{fromLocName}</strong> → <strong>{toLocName}</strong>
-                        </div>
-                        {t.reason && (
-                          <div style={{ marginTop: 6, padding: '6px 10px', backgroundColor: c.bg, borderRadius: 4, fontSize: 12, color: c.textSecondary }}>
-                            <strong>Alasan:</strong> {t.reason}
-                          </div>
-                        )}
-                        <div style={{ fontSize: 12, color: c.textMuted, marginTop: 4 }}>
-                          {dayjs(t.transferDate).format('DD MMM YYYY, HH:mm')} · Oleh: {t.transferredByName || t.transferredBy}
-                        </div>
-                      </Timeline.Item>
-                    );
-                  })}
-                </Timeline>
-              ) : <Empty description="Belum ada riwayat transfer atau relokasi." style={{ padding: '32px 0' }} />
-            }
-          ]} />
-        )}
-      </Modal>
-
       {/* ReasonModal Reusable untuk Aksi Lifecycle */}
       {reasonAction && (
         <ReasonModal
@@ -1715,7 +1480,30 @@ export default function AssetsPage() {
       {/* Selesaikan Maintenance */}
       <Modal title="Selesaikan Maintenance" open={isCompleteMaintModalOpen} onCancel={() => setIsCompleteMaintModalOpen(false)} footer={null} destroyOnClose>
         <Form form={completeMaintForm} layout="vertical" onFinish={handleCompleteMaintSubmit}>
-          <AssetInfoBanner asset={activeAsset} accentColor={c.success} />
+          <AssetInfoBanner asset={activeAsset} accentColor={completeMaintOutcome === 'DAMAGED' ? '#ea580c' : c.success} />
+          <Form.Item
+            name="outcome"
+            label="Hasil Akhir Perbaikan"
+            initialValue="AVAILABLE"
+            rules={[{ required: true, message: 'Pilih hasil perbaikan' }]}
+          >
+            <Radio.Group style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <Radio value="AVAILABLE">
+                Berhasil Diperbaiki — Kembali <strong>Tersedia (AVAILABLE)</strong>
+              </Radio>
+              <Radio value="DAMAGED">
+                Tidak Bisa Diperbaiki — Tandai <strong>Rusak (DAMAGED)</strong>
+              </Radio>
+            </Radio.Group>
+          </Form.Item>
+          {completeMaintOutcome === 'DAMAGED' && (
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginBottom: 14 }}
+              message="Aset akan ditandai Rusak (DAMAGED) agar tidak dipinjamkan kembali, dan Admin dapat melakukan Retire."
+            />
+          )}
           <Form.Item
             name="endDate" label="Tanggal Selesai"
             rules={[{ required: true, message: 'Wajib diisi' }, ({ }) => ({
@@ -1727,7 +1515,7 @@ export default function AssetsPage() {
           >
             <DatePicker style={{ width: '100%' }} format="YYYY-MM-DD" />
           </Form.Item>
-          <Form.Item name="cost" label="Biaya Perbaikan (Opsional)">
+          <Form.Item name="cost" label="Biaya Perbaikan / Pengecekan (Opsional)">
             <InputNumber
               style={{ width: '100%' }} prefix="Rp"
               formatter={v => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, '.')}
@@ -1735,85 +1523,29 @@ export default function AssetsPage() {
             />
           </Form.Item>
           <Form.Item name="notes" label="Catatan / Hasil Perbaikan (Opsional)">
-            <Input.TextArea placeholder="Contoh: LCD sudah diganti, RAM ditambah." rows={3} />
+            <Input.TextArea
+              placeholder={
+                completeMaintOutcome === 'DAMAGED'
+                  ? 'Contoh: Komponen utama rusak parah, tidak ekonomis diperbaiki.'
+                  : 'Contoh: LCD sudah diganti, RAM ditambah.'
+              }
+              rows={3}
+            />
           </Form.Item>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <Button onClick={() => setIsCompleteMaintModalOpen(false)}>Batal</Button>
             <Button
               htmlType="submit" loading={completeMaintMutation.isPending}
-              style={{ backgroundColor: c.success, borderColor: c.success, color: '#fff' }}
-            >Konfirmasi Selesai</Button>
+              style={{
+                backgroundColor: completeMaintOutcome === 'DAMAGED' ? '#ea580c' : c.success,
+                borderColor: completeMaintOutcome === 'DAMAGED' ? '#ea580c' : c.success,
+                color: '#fff',
+              }}
+            >
+              {completeMaintOutcome === 'DAMAGED' ? 'Tandai Rusak (DAMAGED)' : 'Konfirmasi Selesai'}
+            </Button>
           </div>
         </Form>
-      </Modal>
-
-      {/* Modal QR Code Aset */}
-      <Modal
-        title={`QR Code — ${qrModalAsset?.assetTag ?? ''}`}
-        open={Boolean(qrModalAsset)}
-        onCancel={() => setQrModalAsset(null)}
-        footer={null}
-        width={420}
-        destroyOnClose
-      >
-        {qrModalAsset && (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16, paddingTop: 8 }}>
-            <div style={{ textAlign: 'center' }}>
-              <div style={{ fontSize: 15, fontWeight: 700, color: c.textPrimary }}>{qrModalAsset.model}</div>
-              <div style={{ fontSize: 12, fontFamily: 'monospace', color: c.textMuted, marginTop: 2 }}>
-                {qrModalAsset.assetTag} · SN: {qrModalAsset.serialNumber}
-              </div>
-            </div>
-
-            <AssetQrImage
-              assetId={qrModalAsset.id}
-              assetTag={qrModalAsset.assetTag}
-              size={220}
-              enabled={Boolean(qrModalAsset)}
-            />
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8, width: '100%' }}>
-              <Button
-                icon={<DownloadOutlined />}
-                loading={downloadingQr}
-                onClick={async () => {
-                  setDownloadingQr(true);
-                  try {
-                    await downloadAssetQrPng(qrModalAsset.id, qrModalAsset.assetTag);
-                  } catch (err: any) {
-                    message.error(err?.response?.data?.error?.message || 'Gagal mengunduh QR Code');
-                  } finally {
-                    setDownloadingQr(false);
-                  }
-                }}
-              >
-                Download PNG
-              </Button>
-              <Button
-                icon={<PrinterOutlined />}
-                type="primary"
-                style={{ backgroundColor: c.brand, borderColor: c.brand }}
-                onClick={() => {
-                  const targetId = qrModalAsset.id;
-                  setQrModalAsset(null);
-                  router.push(`/assets/${targetId}/label`);
-                }}
-              >
-                Cetak Label
-              </Button>
-              <Button
-                icon={<EyeOutlined />}
-                onClick={() => {
-                  const targetId = qrModalAsset.id;
-                  setQrModalAsset(null);
-                  router.push(`/assets/${targetId}`);
-                }}
-              >
-                Buka Detail
-              </Button>
-            </div>
-          </div>
-        )}
       </Modal>
 
     </div>

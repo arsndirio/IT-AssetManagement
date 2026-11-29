@@ -130,11 +130,6 @@ export const updateEmployee = async (id: string, data: any, auditCtx?: AuditCont
   if (!employee) throw new AppError(404, 'NOT_FOUND', 'Karyawan tidak ditemukan');
 
   // Check unique constraints for update
-  if (data.email && data.email !== employee.user.email) {
-    const existingUser = await prisma.user.findUnique({ where: { email: data.email } });
-    if (existingUser) throw new AppError(409, 'CONFLICT', 'Email sudah terdaftar');
-  }
-
   if (data.employeeCode && data.employeeCode !== employee.employeeCode) {
     const existingEmp = await prisma.employee.findUnique({ where: { employeeCode: data.employeeCode } });
     if (existingEmp) throw new AppError(409, 'CONFLICT', 'Kode karyawan / NIK sudah terdaftar');
@@ -143,11 +138,10 @@ export const updateEmployee = async (id: string, data: any, auditCtx?: AuditCont
   const beforeSnapshot = toEmployeeAuditSnapshot(employee);
 
   return prisma.$transaction(async (tx) => {
-    if (data.email || data.fullName) {
+    if (data.fullName) {
       await tx.user.update({
         where: { id: employee.userId },
         data: {
-          email: data.email,
           fullName: data.fullName,
         }
       });

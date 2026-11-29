@@ -59,6 +59,7 @@ export const useUpdateAsset = () => {
     onSuccess: (data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['assets'] });
       queryClient.invalidateQueries({ queryKey: ['asset', variables.id] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
       message.success('Aset berhasil diperbarui');
     },
     onError: (err: any) => {
@@ -225,7 +226,11 @@ export const useCompleteMaintenance = () => {
       queryClient.invalidateQueries({ queryKey: ['maintenance-records'] });
       queryClient.invalidateQueries({ queryKey: ['maintenance-stats'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
-      message.success('Maintenance selesai, aset kembali available');
+      message.success(
+        variables.data?.outcome === 'DAMAGED'
+          ? 'Maintenance selesai. Aset ditandai Rusak (DAMAGED).'
+          : 'Maintenance selesai, aset kembali available'
+      );
     },
     onError: (err: any) => {
       message.error(extractErrorMessage(err, 'Gagal menyelesaikan maintenance'));
@@ -247,6 +252,8 @@ const useAssetReasonTransition = (
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['assets'] });
       queryClient.invalidateQueries({ queryKey: ['asset', variables.id] });
+      queryClient.invalidateQueries({ queryKey: ['maintenance-records'] });
+      queryClient.invalidateQueries({ queryKey: ['maintenance-stats'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
       message.success(successMessage);
     },

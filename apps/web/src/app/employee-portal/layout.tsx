@@ -1,22 +1,31 @@
 "use client";
 
-import React, { useEffect, useState } from 'react';
-import { Layout, Menu, Avatar, Dropdown, Space, Button, Spin } from 'antd';
+import React, { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { Avatar, Badge, Button, Dropdown, Popover, Spin } from 'antd';
+import type { MenuProps } from 'antd';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
-import { 
-  LaptopOutlined, 
-  UserOutlined, 
+import { BrandLogo } from '@/components/BrandLogo';
+import {
+  LaptopOutlined,
   LogoutOutlined,
-  SettingOutlined,
-  MenuFoldOutlined,
-  MenuUnfoldOutlined
+  HomeOutlined,
+  DownOutlined,
+  BellOutlined,
 } from '@ant-design/icons';
 import { useRouter, usePathname } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@/stores/auth-store';
+import { usePortalNotifications } from '@/hooks/use-portal';
+import {
+  describePortalNotification,
+  getPortalNoticeKey,
+  readDismissedNoticeKeys,
+  saveDismissedNoticeKeys,
+} from '@/lib/portal-notifications';
 import { logoutApi } from '@/lib/api';
-
-const { Header, Sider, Content } = Layout;
+import dayjs from 'dayjs';
+import styles from './portal-shell.module.css';
 
 export default function EmployeePortalLayout({
   children,
@@ -27,7 +36,30 @@ export default function EmployeePortalLayout({
   const pathname = usePathname();
   const queryClient = useQueryClient();
   const { user, isAuthenticated, initialized } = useAuthStore();
-  const [collapsed, setCollapsed] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [dismissedKeys, setDismissedKeys] = useState<string[]>([]);
+
+  const canPollPortal = Boolean(
+    initialized && isAuthenticated && user?.role?.name === 'EMPLOYEE'
+  );
+  const { data: notifications = [] } = usePortalNotifications({ enabled: canPollPortal });
+
+  useEffect(() => {
+    const syncKeys = () => setDismissedKeys(readDismissedNoticeKeys(user?.id));
+    syncKeys();
+    window.addEventListener('portal-notices-updated', syncKeys);
+    return () => window.removeEventListener('portal-notices-updated', syncKeys);
+  }, [user?.id]);
+
+  const actionableNotices = useMemo(
+    () => notifications.filter((n) => n.ticketStatus !== 'PENDING'),
+    [notifications]
+  );
+
+  const unreadNotices = useMemo(
+    () => actionableNotices.filter((n) => !dismissedKeys.includes(getPortalNoticeKey(n))),
+    [actionableNotices, dismissedKeys]
+  );
 
   useEffect(() => {
     if (!initialized) return;
@@ -40,10 +72,12 @@ export default function EmployeePortalLayout({
 
   if (!initialized) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center">
+      <div className={styles.loadingWrapper}>
+        <div style={{ textAlign: 'center' }}>
           <Spin size="large" />
-          <div className="mt-4 text-gray-500">Memeriksa sesi...</div>
+          <div style={{ marginTop: 14, color: '#64748b', fontWeight: 500, fontSize: 14 }}>
+            Memeriksa sesi...
+          </div>
         </div>
       </div>
     );
@@ -57,77 +91,202 @@ export default function EmployeePortalLayout({
     router.replace('/login');
   };
 
-  const userMenuItems = [
-    { key: 'profile', icon: <UserOutlined />, label: 'Profil Saya' },
-    { key: 'settings', icon: <SettingOutlined />, label: 'Pengaturan' },
-    { type: 'divider' as const },
-    { key: 'logout', icon: <LogoutOutlined />, label: 'Keluar', danger: true, onClick: handleLogout },
+  const handleMarkAllRead = () => {
+    const next = Array.from(
+      new Set([...dismissedKeys, ...actionableNotices.map(getPortalNoticeKey)])
+    );
+    saveDismissedNoticeKeys(user?.id, next);
+  };
+
+  const userMenuItems: MenuProps['items'] = [
+    {
+      key: 'identity',
+      disabled: true,
+      label: (
+        <div style={{ padding: '4px 2px', cursor: 'default' }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>{user?.fullName}</div>
+          <div style={{ fontSize: 11.5, color: '#64748b', marginBottom: 6 }}>{user?.email}</div>
+          <span className={styles.roleBadge}>Karyawan</span>
+        </div>
+      ),
+    },
+    { type: 'divider' },
+    {
+      key: 'landing',
+      icon: <HomeOutlined />,
+      label: 'Halaman Beranda',
+      onClick: () => router.push('/'),
+    },
+    { type: 'divider' },
+    {
+      key: 'logout',
+      icon: <LogoutOutlined />,
+      label: 'Keluar',
+      danger: true,
+      onClick: handleLogout,
+    },
   ];
 
-  const menuItems = [
-    { key: '/my-assets', icon: <LaptopOutlined />, label: 'Aset Saya' },
-  ];
-
-  const selectedKey = pathname.includes('/my-assets') ? '/my-assets' : pathname;
+  const isMyAssets = pathname.includes('/my-assets');
 
   return (
-    <Layout style={{ minHeight: '100vh' }}>
-      <Sider 
-        collapsible 
-        collapsed={collapsed} 
-        onCollapse={setCollapsed}
-        theme="light"
-        width={250}
-        style={{ borderRight: '1px solid #f0f0f0' }}
-      >
-        <div className="h-16 flex items-center justify-center border-b border-gray-200 bg-white">
-          <span className="font-bold text-lg text-blue-600 tracking-wide">
-            {collapsed ? 'EP' : 'Employee Portal'}
-          </span>
-        </div>
-        <Menu
-          mode="inline"
-          selectedKeys={[selectedKey]}
-          items={menuItems}
-          onClick={(e) => router.push(`/employee-portal${e.key}`)}
-          style={{ borderRight: 0 }}
-        />
-      </Sider>
-      <Layout>
-        <Header 
-          style={{ 
-            background: '#fff', 
-            padding: '0 24px', 
-            display: 'flex', 
-            justifyContent: 'space-between', 
-            alignItems: 'center',
-            boxShadow: '0 1px 4px rgba(0,21,41,0.08)'
-          }}
-        >
-          <div className="flex items-center">
-            <Button
-              type="text"
-              icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-              onClick={() => setCollapsed(!collapsed)}
-              style={{ fontSize: '16px', width: 64, height: 64, marginLeft: -24 }}
-            />
-            <span className="font-semibold text-lg ml-2 text-gray-800">Aset Saya</span>
+    <div className={styles.shell}>
+      <header className={styles.header}>
+        <div className={styles.headerInner}>
+          <div className={styles.headerLeft}>
+            <BrandLogo href="/" subtitle="Employee Portal" />
+            <span className={styles.divider} />
+            <nav className={styles.navList} aria-label="Menu portal karyawan">
+              <Link
+                href="/employee-portal/my-assets"
+                className={`${styles.navPill} ${isMyAssets ? styles.navPillActive : ''}`}
+              >
+                <LaptopOutlined />
+                <span>Aset Saya</span>
+              </Link>
+            </nav>
           </div>
-          <div>
-            <Dropdown menu={{ items: userMenuItems }} placement="bottomRight">
-              <Space className="cursor-pointer hover:bg-gray-50 px-3 py-1 rounded-md transition-colors">
-                <Avatar style={{ backgroundColor: '#1890ff' }} icon={<UserOutlined />} />
-                <span className="hidden md:inline font-medium text-gray-700">{user?.fullName}</span>
-              </Space>
+
+          <div className={styles.headerRight}>
+            <Popover
+              open={notifOpen}
+              onOpenChange={setNotifOpen}
+              trigger="click"
+              placement="bottomRight"
+              content={
+                <div style={{ width: 320 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      paddingBottom: 10,
+                      borderBottom: '1px solid #f1f5f9',
+                    }}
+                  >
+                    <span style={{ fontSize: 13.5, fontWeight: 700, color: '#0f172a' }}>
+                      Kabar Perangkat dari Tim IT
+                    </span>
+                    {unreadNotices.length > 0 && (
+                      <Button
+                        type="link"
+                        size="small"
+                        onClick={handleMarkAllRead}
+                        style={{ padding: 0, fontSize: 12 }}
+                      >
+                        Tandai dibaca
+                      </Button>
+                    )}
+                  </div>
+
+                  {actionableNotices.length > 0 ? (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                        marginTop: 10,
+                        maxHeight: 340,
+                        overflowY: 'auto',
+                      }}
+                    >
+                      {actionableNotices.slice(0, 5).map((item) => {
+                        const info = describePortalNotification(item);
+                        const isUnread = !dismissedKeys.includes(getPortalNoticeKey(item));
+                        const bg =
+                          info.tone === 'error'
+                            ? '#fef2f2'
+                            : info.tone === 'success'
+                              ? '#f0fdf4'
+                              : info.tone === 'warning'
+                                ? '#fffbeb'
+                                : '#f0f9ff';
+                        const border =
+                          info.tone === 'error'
+                            ? '#fecaca'
+                            : info.tone === 'success'
+                              ? '#bbf7d0'
+                              : info.tone === 'warning'
+                                ? '#fde68a'
+                                : '#bae6fd';
+                        return (
+                          <div
+                            key={item.id}
+                            style={{
+                              padding: '9px 10px',
+                              borderRadius: 8,
+                              backgroundColor: isUnread ? bg : '#f8fafc',
+                              border: `1px solid ${isUnread ? border : '#e2e8f0'}`,
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 6,
+                              }}
+                            >
+                              <span style={{ fontSize: 12.5, fontWeight: 700, color: '#0f172a' }}>
+                                {item.assetModel} ({item.assetTag})
+                              </span>
+                              <span style={{ fontSize: 11, fontWeight: 600, color: '#475569' }}>
+                                {info.badge}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: 12, color: '#334155', marginTop: 3, lineHeight: 1.4 }}>
+                              {info.description}
+                            </div>
+                            <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 4 }}>
+                              {dayjs(item.updatedAt).format('DD MMM YYYY, HH:mm')}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div style={{ padding: '18px 8px', textAlign: 'center', fontSize: 12.5, color: '#64748b' }}>
+                      Belum ada pembaruan status perangkat dari Tim IT.
+                    </div>
+                  )}
+                </div>
+              }
+            >
+              <Badge count={unreadNotices.length} size="small" overflowCount={99} offset={[-2, 2]}>
+                <button
+                  type="button"
+                  className={`${styles.notifBtn} ${unreadNotices.length > 0 ? styles.notifBtnAlert : ''}`}
+                  aria-label="Pemberitahuan perangkat dari Tim IT"
+                  title="Pemberitahuan dari Tim IT"
+                >
+                  <BellOutlined />
+                </button>
+              </Badge>
+            </Popover>
+
+            <Dropdown menu={{ items: userMenuItems }} placement="bottomRight" trigger={['click']}>
+              <button type="button" className={styles.userTrigger} aria-label="Menu pengguna">
+                <Avatar
+                  size={28}
+                  style={{
+                    backgroundColor: '#059669',
+                    fontWeight: 700,
+                    fontSize: 12,
+                  }}
+                >
+                  {user?.fullName?.charAt(0).toUpperCase() || 'K'}
+                </Avatar>
+                <span className={styles.userName}>{user?.fullName}</span>
+                <DownOutlined className={styles.chevron} />
+              </button>
             </Dropdown>
           </div>
-        </Header>
-        <Content style={{ margin: '24px', background: '#fff', padding: '24px', minHeight: 280, borderRadius: '8px', overflow: 'initial' }}>
-          <ErrorBoundary>
-            {children}
-          </ErrorBoundary>
-        </Content>
-      </Layout>
-    </Layout>
+        </div>
+      </header>
+
+      <main className={styles.main}>
+        <ErrorBoundary>{children}</ErrorBoundary>
+      </main>
+    </div>
   );
 }

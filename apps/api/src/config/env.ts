@@ -18,6 +18,19 @@ const envSchema = z.object({
   RATE_LIMIT_LOGIN_MAX: z.coerce.number().int().min(1).default(10),
   RATE_LIMIT_REFRESH_MAX: z.coerce.number().int().min(1).default(30),
   RATE_LIMIT_LOGOUT_MAX: z.coerce.number().int().min(1).default(60),
+  SUPABASE_URL: z
+    .string()
+    .url()
+    .optional()
+    .or(z.literal(''))
+    .transform((v) => (v ? v.replace(/\/+$/, '') : undefined)),
+  SUPABASE_SERVICE_ROLE_KEY: z
+    .string()
+    .min(1)
+    .optional()
+    .or(z.literal(''))
+    .transform((v) => v || undefined),
+  SUPABASE_STORAGE_BUCKET: z.string().min(1).default('asset-photos'),
 });
 
 const parsed = envSchema.safeParse(process.env);

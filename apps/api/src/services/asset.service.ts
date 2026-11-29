@@ -5,6 +5,7 @@ import QRCode from 'qrcode';
 import prisma from '../prisma/client';
 import { env } from '../config/env';
 import * as maintenanceService from './maintenance.service';
+import { LoadedAssetPhoto, loadAssetPhoto } from './photo-storage.service';
 import { AppError } from '../utils/app-error';
 import {
   assertTransition,
@@ -258,7 +259,7 @@ export const resolveSafePhotoAbsolutePath = (photoUrl: string): string => {
   return resolvedPath;
 };
 
-export const getAssetPhotoPath = async (
+const authorizeAssetPhotoAccess = async (
   id: string,
   actor?: { userId?: string; roleName?: string }
 ): Promise<string> => {
@@ -298,7 +299,15 @@ export const getAssetPhotoPath = async (
     throw new AppError(404, 'NOT_FOUND', 'Foto aset tidak ditemukan');
   }
 
-  const resolvedPath = resolveSafePhotoAbsolutePath(asset.photoUrl);
+  return asset.photoUrl;
+};
+
+export const getAssetPhotoPath = async (
+  id: string,
+  actor?: { userId?: string; roleName?: string }
+): Promise<string> => {
+  const photoUrl = await authorizeAssetPhotoAccess(id, actor);
+  const resolvedPath = resolveSafePhotoAbsolutePath(photoUrl);
 
   try {
     await fs.promises.access(resolvedPath, fs.constants.R_OK);
@@ -307,6 +316,14 @@ export const getAssetPhotoPath = async (
   }
 
   return resolvedPath;
+};
+
+export const getAssetPhotoResource = async (
+  id: string,
+  actor?: { userId?: string; roleName?: string }
+): Promise<LoadedAssetPhoto> => {
+  const photoUrl = await authorizeAssetPhotoAccess(id, actor);
+  return loadAssetPhoto(photoUrl, resolveSafePhotoAbsolutePath);
 };
 
 export const generateAssetQrPng = async (id: string): Promise<Buffer> => {
@@ -609,6 +626,17 @@ const executeReasonLifecycleAction = async (
           },
         });
       }
+    }
+
+    if (action === 'mark-damaged' || action === 'mark-lost' || action === 'retire') {
+      await tx.maintenanceRecord.updateMany({
+        where: { assetId, status: 'PENDING' },
+        data: {
+          status: 'CANCELLED',
+          completionDate: new Date(),
+          actionTaken: `[Ditutup Otomatis (${transition.to})] ${reason}`,
+        },
+      });
     }
 
     await tx.assetHistory.create({
@@ -929,7 +957,11 @@ export const completeMaintenance = async (
   if (!asset || asset.deletedAt !== null) {
     throw new AppError(404, 'NOT_FOUND', 'Aset tidak ditemukan');
   }
-  assertTransition('maintenance/complete', asset.status, actorRole);
+  assertTransition(
+    data?.outcome === 'DAMAGED' ? 'maintenance/complete-damaged' : 'maintenance/complete',
+    asset.status,
+    actorRole
+  );
 
   const activeMaintenance = await prisma.maintenanceRecord.findFirst({
     where: { assetId, status: 'IN_PROGRESS' },

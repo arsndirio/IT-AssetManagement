@@ -25,6 +25,7 @@ const ALL_ACTIONS: LifecycleAction[] = [
   'maintenance/start',
   'portal/report-issue',
   'maintenance/complete',
+  'maintenance/complete-damaged',
   'maintenance/cancel',
   'mark-damaged',
   'mark-lost',
@@ -129,8 +130,8 @@ describe('Domain: asset-lifecycle', () => {
 
   it('validates portal/report-issue role and state boundaries', () => {
     const ok = assertTransition('portal/report-issue', AssetStatus.ASSIGNED, 'EMPLOYEE');
-    expect(ok.to).toBe(AssetStatus.UNDER_MAINTENANCE);
-    expect(ok.historyActionType).toBe(HistoryActionType.MAINTENANCE_STARTED);
+    expect(ok.to).toBe(AssetStatus.ASSIGNED);
+    expect(ok.historyActionType).toBe(HistoryActionType.STATUS_CHANGED);
 
     for (const nonAssigned of [
       AssetStatus.AVAILABLE,

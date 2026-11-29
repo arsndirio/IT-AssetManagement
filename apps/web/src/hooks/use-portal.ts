@@ -1,6 +1,22 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
+export interface PortalNotificationItem {
+  id: string;
+  assetId: string;
+  assetTag: string;
+  assetModel: string;
+  assetStatus: string;
+  source: 'REPORT' | 'DIRECT_ACTION';
+  ticketStatus: string;
+  problemDesc: string | null;
+  resolutionNote: string | null;
+  technician: string | null;
+  vendorName: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+
 export const useMyAssets = () => {
   return useQuery({
     queryKey: ['my-assets'],
@@ -8,9 +24,23 @@ export const useMyAssets = () => {
       const response = await api.get('/portal/my-assets');
       return response.data.data;
     },
-    staleTime: 0,               // Data selalu dianggap stale → refetch otomatis
-    refetchOnWindowFocus: true,  // Refetch saat karyawan kembali ke tab
-    refetchInterval: 15000,      // Polling setiap 15 detik agar sinkron dengan admin
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    refetchInterval: 10000,
+  });
+};
+
+export const usePortalNotifications = (options: { enabled?: boolean } = {}) => {
+  return useQuery({
+    queryKey: ['portal-notifications'],
+    queryFn: async () => {
+      const response = await api.get('/portal/notifications');
+      return (response.data.data || []) as PortalNotificationItem[];
+    },
+    enabled: options.enabled ?? true,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    refetchInterval: 10000,
   });
 };
 
@@ -23,6 +53,7 @@ export const useReportIssue = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['my-assets'] });
+      queryClient.invalidateQueries({ queryKey: ['portal-notifications'] });
     },
   });
 };

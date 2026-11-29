@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: it-asset-management-api
+    runtime: node
+    plan: free
+    healthCheckPath: /api/health
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter api prisma:generate && pnpm --filter api build
+    startCommand: pnpm --filter api db:deploy && pnpm --filter api start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_ACCESS_EXPIRY
+        value: 15m
+      - key: REFRESH_TTL_DAYS
+        value: "7"
+      - key: SUPABASE_STORAGE_BUCKET
+        value: asset-photos
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: FRONTEND_URL
+        sync: false
+      - key: APP_PUBLIC_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false

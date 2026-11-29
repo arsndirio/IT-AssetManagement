@@ -11,7 +11,6 @@ export const createEmployeeSchema = z.object({
 
 export const updateEmployeeSchema = z.object({
   fullName: z.string().min(1, 'Full name is required').optional(),
-  email: z.string().email('Invalid email address').optional(),
   employeeCode: z.string().min(1, 'Employee code/NIK is required').optional(),
   departmentId: z.string().uuid('Invalid department ID').optional(),
   position: z.string().min(1, 'Position is required').optional(),

@@ -8,6 +8,7 @@ export type LifecycleAction =
   | 'maintenance/start'
   | 'portal/report-issue'
   | 'maintenance/complete'
+  | 'maintenance/complete-damaged'
   | 'maintenance/cancel'
   | 'mark-damaged'
   | 'mark-lost'
@@ -91,10 +92,10 @@ export const ASSET_TRANSITIONS: readonly TransitionRule[] = [
   },
   {
     from: AssetStatus.ASSIGNED,
-    to: AssetStatus.UNDER_MAINTENANCE,
+    to: AssetStatus.ASSIGNED,
     action: 'portal/report-issue',
     roles: ['EMPLOYEE'],
-    historyActionType: HistoryActionType.MAINTENANCE_STARTED,
+    historyActionType: HistoryActionType.STATUS_CHANGED,
   },
   {
     from: AssetStatus.ASSIGNED,
@@ -114,6 +115,13 @@ export const ASSET_TRANSITIONS: readonly TransitionRule[] = [
     from: AssetStatus.UNDER_MAINTENANCE,
     to: AssetStatus.AVAILABLE,
     action: 'maintenance/complete',
+    roles: ['ADMIN', 'IT_STAFF'],
+    historyActionType: HistoryActionType.MAINTENANCE_COMPLETED,
+  },
+  {
+    from: AssetStatus.UNDER_MAINTENANCE,
+    to: AssetStatus.DAMAGED,
+    action: 'maintenance/complete-damaged',
     roles: ['ADMIN', 'IT_STAFF'],
     historyActionType: HistoryActionType.MAINTENANCE_COMPLETED,
   },
@@ -186,6 +194,7 @@ const buildConflictMessage = (action: LifecycleAction, currentStatus: AssetStatu
     case 'portal/report-issue':
       return 'Aset tidak dalam kondisi yang valid untuk memulai maintenance.';
     case 'maintenance/complete':
+    case 'maintenance/complete-damaged':
     case 'maintenance/cancel':
       return 'Aset tidak dalam status UNDER_MAINTENANCE';
     case 'mark-damaged':

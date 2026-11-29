@@ -8,8 +8,9 @@ import "./globals.css";
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "IT Asset Management System",
-  description: "Internal IT Asset Management System",
+  title: "IT Asset Management System — Kelola Siklus Hidup Aset TI",
+  description:
+    "Platform manajemen aset TI internal untuk inventarisasi perangkat, serah terima karyawan, transfer, maintenance, monitoring garansi, label QR, laporan, dan audit trail.",
 };
 
 export default function RootLayout({
@@ -18,7 +19,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
+    <html lang="id">
       <body className={inter.className}>
         <QueryProvider>
           <AuthProvider>

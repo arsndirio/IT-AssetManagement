@@ -13,6 +13,7 @@ import { sendError } from './utils/response';
 import './prisma/client';
 
 const app = express();
+app.set('trust proxy', 1);
 
 const allowedOrigins = (env.FRONTEND_URL || 'http://localhost:3000')
   .split(',')

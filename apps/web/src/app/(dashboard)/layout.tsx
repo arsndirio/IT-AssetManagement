@@ -1,249 +1,76 @@
 "use client";
 
 import React, { useEffect, useState } from 'react';
-import { Avatar, Dropdown, Button, Spin, Drawer } from 'antd';
+import { Avatar, Badge, Button, Drawer, Dropdown, Popover, Spin, Tooltip } from 'antd';
+import type { MenuProps } from 'antd';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
-import { 
-  DashboardOutlined, 
-  LaptopOutlined, 
-  UserOutlined, 
-  ToolOutlined, 
+import { BrandLogo } from '@/components/BrandLogo';
+import {
+  DashboardOutlined,
+  LaptopOutlined,
+  UserOutlined,
+  ToolOutlined,
   FileTextOutlined,
   LogoutOutlined,
-  SettingOutlined,
   TeamOutlined,
   EnvironmentOutlined,
   TagsOutlined,
   TrademarkOutlined,
   ShopOutlined,
   MenuOutlined,
-  SafetyCertificateOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
   FileProtectOutlined,
   CloseOutlined,
-  HistoryOutlined
+  HistoryOutlined,
+  HomeOutlined,
+  DownOutlined,
+  BellOutlined,
+  WarningOutlined,
 } from '@ant-design/icons';
 import { useRouter, usePathname } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@/stores/auth-store';
+import { useMaintenanceRecords, useMaintenanceStats } from '@/hooks/use-maintenance';
 import { logoutApi } from '@/lib/api';
 import Link from 'next/link';
+import dayjs from 'dayjs';
+import styles from './dashboard-shell.module.css';
 
-const SIDEBAR_WIDTH = 260;
-const HEADER_HEIGHT = 60;
+interface PageMeta {
+  group: string;
+  title: string;
+  parentHref?: string;
+  parentLabel?: string;
+}
 
-const colors = {
-  brand: '#009CCF',
-  brandBg: 'rgba(0, 156, 207, 0.08)',
-  white: '#FFFFFF',
-  bg: '#F3F4F6',
-  sidebarBg: '#F8F9FA',
-  border: '#E5E7EB',
-  textPrimary: '#111827',
-  textSecondary: '#53565A',
-  textMuted: '#9CA3AF',
-  textActive: '#009CCF',
-  hoverBg: '#F3F4F6',
-  activeBg: 'rgba(0, 156, 207, 0.08)',
-};
+function resolvePageMeta(pathname: string): PageMeta {
+  if (pathname === '/dashboard') return { group: 'Utama', title: 'Dashboard' };
+  if (pathname === '/assets') return { group: 'Utama', title: 'Assets' };
+  if (pathname.startsWith('/assets/') && pathname.endsWith('/label')) {
+    return { group: 'Utama', title: 'Cetak Label Aset', parentHref: '/assets', parentLabel: 'Assets' };
+  }
+  if (pathname.startsWith('/assets/')) {
+    return { group: 'Utama', title: 'Detail Aset', parentHref: '/assets', parentLabel: 'Assets' };
+  }
+  if (pathname.startsWith('/warranty')) return { group: 'Utama', title: 'Monitoring Garansi' };
+  if (pathname.startsWith('/employees')) return { group: 'Utama', title: 'Employees' };
+  if (pathname.startsWith('/departments')) return { group: 'Master Data', title: 'Departments' };
+  if (pathname.startsWith('/locations')) return { group: 'Master Data', title: 'Locations' };
+  if (pathname.startsWith('/categories')) return { group: 'Master Data', title: 'Categories' };
+  if (pathname.startsWith('/brands')) return { group: 'Master Data', title: 'Brands' };
+  if (pathname.startsWith('/vendors')) return { group: 'Master Data', title: 'Vendors' };
+  if (pathname.startsWith('/maintenance')) return { group: 'Operasional', title: 'Maintenance' };
+  if (pathname.startsWith('/reports')) return { group: 'Operasional', title: 'Reports' };
+  if (pathname.startsWith('/audit-logs')) return { group: 'Sistem', title: 'Audit Logs' };
+  if (pathname.startsWith('/users')) return { group: 'Sistem', title: 'Users' };
 
-const styles: Record<string, React.CSSProperties> = {
-  shell: {
-    display: 'flex',
-    minHeight: '100vh',
-    backgroundColor: colors.bg,
-    fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-  },
-  sidebar: {
-    width: SIDEBAR_WIDTH,
-    height: '100vh',
-    position: 'fixed',
-    top: 0,
-    left: 0,
-    zIndex: 100,
-    display: 'flex',
-    flexDirection: 'column',
-    backgroundColor: colors.sidebarBg,
-    borderRight: `1px solid ${colors.border}`,
-    overflow: 'hidden',
-  },
-  sidebarBrand: {
-    height: HEADER_HEIGHT,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    padding: '0 20px',
-    backgroundColor: colors.white,
-    borderBottom: `1px solid ${colors.border}`,
-    gap: 10,
-  },
-  sidebarBrandIcon: {
-    fontSize: 20,
-    color: colors.brand,
-    flexShrink: 0,
-  },
-  sidebarBrandText: {
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  brandName: {
-    fontSize: 14,
-    fontWeight: 700,
-    color: colors.textPrimary,
-    lineHeight: '1.2',
-    letterSpacing: '-0.01em',
-  },
-  brandSub: {
-    fontSize: 10,
-    fontWeight: 500,
-    color: colors.textMuted,
-    textTransform: 'uppercase' as const,
-    letterSpacing: '0.08em',
-    marginTop: 2,
-  },
-  sidebarNav: {
-    flex: 1,
-    overflowY: 'auto' as const,
-    padding: '20px 12px',
-  },
-  navGroup: {
-    marginBottom: 24,
-  },
-  navGroupLabel: {
-    fontSize: 10,
-    fontWeight: 700,
-    color: colors.textMuted,
-    textTransform: 'uppercase' as const,
-    letterSpacing: '0.1em',
-    padding: '0 8px',
-    marginBottom: 4,
-  },
-  navItemBase: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 10,
-    padding: '9px 12px',
-    borderRadius: 6,
-    fontSize: 14,
-    cursor: 'pointer',
-    textDecoration: 'none',
-    transition: 'background-color 0.15s ease, color 0.15s ease',
-    marginBottom: 2,
-  } as React.CSSProperties,
-  sidebarFooter: {
-    borderTop: `1px solid ${colors.border}`,
-    backgroundColor: colors.white,
-    padding: 16,
-  },
-  userRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 10,
-  },
-  userInfo: {
-    flex: 1,
-    overflow: 'hidden',
-  },
-  userName: {
-    fontSize: 13,
-    fontWeight: 600,
-    color: colors.textPrimary,
-    whiteSpace: 'nowrap' as const,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  userRole: {
-    fontSize: 11,
-    fontWeight: 500,
-    color: colors.textMuted,
-    whiteSpace: 'nowrap' as const,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  mainArea: {
-    marginLeft: SIDEBAR_WIDTH,
-    flex: 1,
-    display: 'flex',
-    flexDirection: 'column',
-    minWidth: 0,
-    minHeight: '100vh',
-  },
-  mainAreaMobile: {
-    marginLeft: 0,
-    flex: 1,
-    display: 'flex',
-    flexDirection: 'column',
-    minWidth: 0,
-    minHeight: '100vh',
-  },
-  header: {
-    height: HEADER_HEIGHT,
-    backgroundColor: colors.white,
-    borderBottom: `1px solid ${colors.border}`,
-    position: 'sticky' as const,
-    top: 0,
-    zIndex: 50,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: '0 24px',
-    flexShrink: 0,
-  },
-  headerLeft: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-  },
-  pageTitle: {
-    fontSize: 15,
-    fontWeight: 600,
-    color: colors.textPrimary,
-    margin: 0,
-  },
-  headerRight: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-  },
-  userChip: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 10,
-    cursor: 'pointer',
-    padding: '5px 10px',
-    borderRadius: 6,
-    transition: 'background-color 0.15s ease',
-  },
-  headerUserInfo: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'flex-end',
-  },
-  headerUserName: {
-    fontSize: 13,
-    fontWeight: 600,
-    color: colors.textPrimary,
-    lineHeight: '1',
-  },
-  headerUserRole: {
-    fontSize: 11,
-    fontWeight: 400,
-    color: colors.textMuted,
-    marginTop: 2,
-    lineHeight: '1',
-  },
-  content: {
-    flex: 1,
-    padding: 24,
-    minWidth: 0,
-  },
-  loadingWrapper: {
-    minHeight: '100vh',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.sidebarBg,
-  },
-};
+  const fallback = pathname.slice(1);
+  return {
+    group: 'Sistem',
+    title: fallback ? fallback.charAt(0).toUpperCase() + fallback.slice(1) : 'Dashboard',
+  };
+}
 
 export default function DashboardLayout({
   children,
@@ -255,7 +82,20 @@ export default function DashboardLayout({
   const queryClient = useQueryClient();
   const { user, isAuthenticated, initialized } = useAuthStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const [isDesktop, setIsDesktop] = useState(true);
+
+  const canPollMaintenance = Boolean(
+    initialized && isAuthenticated && user?.role?.name && user.role.name !== 'EMPLOYEE'
+  );
+  const { data: maintStats } = useMaintenanceStats({ enabled: canPollMaintenance });
+  const pendingCount = maintStats?.pending ?? 0;
+  const { data: pendingReportsData } = useMaintenanceRecords(
+    { status: 'PENDING', limit: 5, page: 1 },
+    { enabled: canPollMaintenance && pendingCount > 0 }
+  );
+  const pendingReports = pendingReportsData?.data ?? [];
 
   useEffect(() => {
     const checkWidth = () => setIsDesktop(window.innerWidth >= 1024);
@@ -275,10 +115,10 @@ export default function DashboardLayout({
 
   if (!initialized) {
     return (
-      <div style={styles.loadingWrapper}>
+      <div className={styles.loadingWrapper}>
         <div style={{ textAlign: 'center' }}>
           <Spin size="large" />
-          <div style={{ marginTop: 16, color: colors.textMuted, fontWeight: 500 }}>
+          <div style={{ marginTop: 16, color: '#64748b', fontWeight: 500, fontSize: 14 }}>
             Memuat sistem...
           </div>
         </div>
@@ -294,217 +134,365 @@ export default function DashboardLayout({
     router.replace('/login');
   };
 
-  const userMenuItems = [
-    { key: 'profile', icon: <UserOutlined />, label: 'Profil Saya' },
-    { key: 'settings', icon: <SettingOutlined />, label: 'Pengaturan' },
-    { type: 'divider' as const },
-    { key: 'logout', icon: <LogoutOutlined />, label: 'Keluar', danger: true, onClick: handleLogout },
+  const isAdmin = user?.role?.name === 'ADMIN';
+  const roleLabel = isAdmin ? 'Administrator' : 'IT Staff';
+  const brandSubtitle = isAdmin ? 'Admin Console' : 'IT Operations';
+  const pageMeta = resolvePageMeta(pathname);
+
+  const userMenuItems: MenuProps['items'] = [
+    {
+      key: 'identity',
+      disabled: true,
+      label: (
+        <div style={{ padding: '4px 2px', cursor: 'default' }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>{user?.fullName}</div>
+          <div style={{ fontSize: 11.5, color: '#64748b', marginBottom: 6 }}>{user?.email}</div>
+          <span className={`${styles.roleBadge} ${isAdmin ? styles.roleAdmin : styles.roleStaff}`}>
+            {roleLabel}
+          </span>
+        </div>
+      ),
+    },
+    { type: 'divider' },
+    {
+      key: 'landing',
+      icon: <HomeOutlined />,
+      label: 'Halaman Beranda',
+      onClick: () => router.push('/'),
+    },
+    { type: 'divider' },
+    {
+      key: 'logout',
+      icon: <LogoutOutlined />,
+      label: 'Keluar',
+      danger: true,
+      onClick: handleLogout,
+    },
   ];
 
-  const isAdmin = user?.role?.name === 'ADMIN';
-
   const menuGroups = [
-    { 
-      label: 'MAIN', 
+    {
+      label: 'UTAMA',
       items: [
         { key: '/dashboard', icon: <DashboardOutlined />, label: 'Dashboard' },
         { key: '/assets', icon: <LaptopOutlined />, label: 'Assets' },
+        { key: '/maintenance', icon: <ToolOutlined />, label: 'Maintenance' },
         { key: '/warranty', icon: <FileProtectOutlined />, label: 'Warranty' },
         { key: '/employees', icon: <TeamOutlined />, label: 'Employees' },
-      ]
+      ],
     },
-    { 
-      label: 'MASTER DATA', 
+    {
+      label: 'MASTER DATA',
       items: [
         { key: '/departments', icon: <TeamOutlined />, label: 'Departments' },
         { key: '/locations', icon: <EnvironmentOutlined />, label: 'Locations' },
         { key: '/categories', icon: <TagsOutlined />, label: 'Categories' },
         { key: '/brands', icon: <TrademarkOutlined />, label: 'Brands' },
         { key: '/vendors', icon: <ShopOutlined />, label: 'Vendors' },
-      ]
+      ],
     },
-    { 
-      label: 'SYSTEM', 
+    {
+      label: isAdmin ? 'LAPORAN & SISTEM' : 'LAPORAN',
       items: [
-        { key: '/maintenance', icon: <ToolOutlined />, label: 'Maintenance' },
         { key: '/reports', icon: <FileTextOutlined />, label: 'Reports' },
         ...(isAdmin
           ? [
               { key: '/audit-logs', icon: <HistoryOutlined />, label: 'Audit Logs' },
-              { key: '/users', icon: <UserOutlined />, label: 'Users' },
+              { key: '/users', icon: <UserOutlined />, label: 'Users (Admin / IT)' },
             ]
           : []),
-      ]
-    }
+      ],
+    },
   ];
 
-  const pageName =
-    pathname === '/dashboard'
-      ? 'Dashboard'
-      : pathname === '/audit-logs'
-      ? 'Audit Logs'
-      : pathname.startsWith('/warranty')
-      ? 'Monitoring Garansi'
-      : pathname.startsWith('/assets/') && pathname.endsWith('/label')
-      ? 'Cetak Label Aset'
-      : pathname.startsWith('/assets/')
-      ? 'Detail Aset'
-      : pathname.slice(1).charAt(0).toUpperCase() + pathname.slice(2);
-
-  const roleLabel = user?.role?.name === 'ADMIN' 
-    ? 'Administrator' 
-    : user?.role?.name === 'IT_STAFF' 
-    ? 'IT Staff' 
-    : 'Employee';
-
-  const NavItem = ({ item }: { item: { key: string; icon: React.ReactNode; label: string } }) => {
-    const isActive = pathname === item.key || (item.key !== '/' && pathname.startsWith(item.key));
-    const [hovered, setHovered] = useState(false);
-
-    return (
-      <Link href={item.key} onClick={() => setMobileMenuOpen(false)} style={{ textDecoration: 'none', display: 'block' }}>
-        <div
-          style={{
-            ...styles.navItemBase,
-            fontWeight: isActive ? 600 : 500,
-            color: isActive ? colors.textActive : colors.textSecondary,
-            backgroundColor: isActive 
-              ? colors.activeBg 
-              : hovered 
-              ? colors.hoverBg 
-              : 'transparent',
-          }}
-          onMouseEnter={() => setHovered(true)}
-          onMouseLeave={() => setHovered(false)}
-        >
-          <span style={{ fontSize: 15, color: isActive ? colors.brand : '#9CA3AF', flexShrink: 0 }}>{item.icon}</span>
-          <span>{item.label}</span>
-        </div>
-      </Link>
-    );
-  };
-
-  const SidebarContent = () => (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', backgroundColor: colors.sidebarBg }}>
-      {/* Branding */}
-      <div style={styles.sidebarBrand}>
-        <SafetyCertificateOutlined style={styles.sidebarBrandIcon} />
-        <div style={styles.sidebarBrandText}>
-          <span style={styles.brandName}>IT Asset Management</span>
-          <span style={styles.brandSub}>Enterprise System</span>
-        </div>
-      </div>
-
-      {/* Navigation */}
-      <div style={styles.sidebarNav}>
-        {menuGroups.map((group, idx) => (
-          <div key={idx} style={styles.navGroup}>
-            <div style={styles.navGroupLabel}>{group.label}</div>
-            <div>
-              {group.items.map((item) => (
-                <NavItem key={item.key} item={item} />
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Footer: User + Logout */}
-      <div style={styles.sidebarFooter}>
-        <div style={styles.userRow}>
-          <Avatar size={34} style={{ backgroundColor: colors.brand, fontWeight: 600, flexShrink: 0 }}>
-            {user?.fullName?.charAt(0).toUpperCase() || 'U'}
-          </Avatar>
-          <div style={styles.userInfo}>
-            <div style={styles.userName}>{user?.fullName}</div>
-            <div style={styles.userRole}>{roleLabel}</div>
-          </div>
+  const renderSidebarContent = (showCloseButton = false, isCollapsed = false) => (
+    <div className={styles.sidebarInner}>
+      <div className={styles.sidebarBrand}>
+        <BrandLogo
+          href="/"
+          subtitle={brandSubtitle}
+          compact={isCollapsed}
+          onClick={() => setMobileMenuOpen(false)}
+        />
+        {showCloseButton && (
           <Button
             type="text"
             size="small"
-            icon={<LogoutOutlined />}
-            onClick={handleLogout}
-            title="Keluar"
-            style={{ color: '#9CA3AF', flexShrink: 0 }}
+            icon={<CloseOutlined />}
+            onClick={() => setMobileMenuOpen(false)}
+            aria-label="Tutup menu"
+            style={{ color: '#64748b' }}
           />
+        )}
+      </div>
+
+      <nav className={styles.sidebarNav} aria-label="Menu navigasi">
+        {menuGroups.map((group) => (
+          <div key={group.label} className={styles.navGroup}>
+            <div className={styles.navGroupLabel}>{group.label}</div>
+            {group.items.map((item) => {
+              const isActive =
+                pathname === item.key || (item.key !== '/' && pathname.startsWith(`${item.key}/`));
+              const badgeCount = item.key === '/maintenance' && pendingCount > 0 ? pendingCount : 0;
+              const linkEl = (
+                <Link
+                  key={item.key}
+                  href={item.key}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`${styles.navLink} ${isActive ? styles.navLinkActive : ''}`}
+                >
+                  <span className={styles.navIcon}>{item.icon}</span>
+                  {!isCollapsed && <span>{item.label}</span>}
+                  {!isCollapsed && badgeCount > 0 && (
+                    <span className={styles.navBadge}>{badgeCount}</span>
+                  )}
+                </Link>
+              );
+
+              return isCollapsed ? (
+                <Tooltip
+                  key={item.key}
+                  title={badgeCount > 0 ? `${item.label} (${badgeCount} laporan masuk)` : item.label}
+                  placement="right"
+                >
+                  {linkEl}
+                </Tooltip>
+              ) : (
+                linkEl
+              );
+            })}
+          </div>
+        ))}
+      </nav>
+
+      <div className={styles.sidebarFooter}>
+        <div className={styles.sidebarUserCard}>
+          <Tooltip
+            title={isCollapsed ? `${user?.fullName} (${roleLabel})` : undefined}
+            placement="right"
+          >
+            <Avatar
+              size={32}
+              style={{
+                backgroundColor: isAdmin ? '#0f172a' : '#0284c7',
+                fontWeight: 700,
+                fontSize: 13,
+                flexShrink: 0,
+              }}
+            >
+              {user?.fullName?.charAt(0).toUpperCase() || 'U'}
+            </Avatar>
+          </Tooltip>
+          {!isCollapsed && (
+            <>
+              <div className={styles.sidebarUserInfo}>
+                <div className={styles.sidebarUserName}>{user?.fullName}</div>
+                <div className={styles.sidebarUserEmail}>{user?.email || roleLabel}</div>
+              </div>
+              <Button
+                type="text"
+                size="small"
+                icon={<LogoutOutlined />}
+                onClick={handleLogout}
+                title="Keluar"
+                aria-label="Keluar"
+                style={{ color: '#64748b', flexShrink: 0 }}
+              />
+            </>
+          )}
         </div>
       </div>
     </div>
   );
 
   return (
-    <div style={styles.shell} className="dashboard-shell">
-
-      {/* Desktop Sidebar — visible on ≥1024px */}
+    <div className={`${styles.shell} dashboard-shell`}>
       {isDesktop && (
-        <aside style={styles.sidebar} className="dashboard-no-print">
-          <SidebarContent />
+        <aside
+          className={`${styles.sidebar} ${sidebarCollapsed ? styles.sidebarCollapsed : ''} dashboard-no-print`}
+        >
+          {renderSidebarContent(false, sidebarCollapsed)}
         </aside>
       )}
 
-      {/* Mobile Drawer — visible on <1024px */}
       {!isDesktop && (
         <Drawer
           placement="left"
           closable={false}
           onClose={() => setMobileMenuOpen(false)}
           open={mobileMenuOpen}
-          width={280}
+          width={276}
           styles={{ body: { padding: 0 } }}
         >
-          <Button
-            type="text"
-            icon={<CloseOutlined />}
-            onClick={() => setMobileMenuOpen(false)}
-            style={{ position: 'absolute', top: 16, right: 12, zIndex: 10 }}
-          />
-          <SidebarContent />
+          {renderSidebarContent(true, false)}
         </Drawer>
       )}
 
-      {/* Main Area */}
       <div
-        style={isDesktop ? styles.mainArea : styles.mainAreaMobile}
-        className="dashboard-main-area"
+        className={`${
+          isDesktop
+            ? `${styles.mainArea} ${sidebarCollapsed ? styles.mainAreaCollapsed : ''}`
+            : styles.mainAreaMobile
+        } dashboard-main-area`}
       >
-
-        {/* Header */}
-        <header style={styles.header} className="dashboard-no-print">
-          <div style={styles.headerLeft}>
-            {!isDesktop && (
-              <Button
-                type="text"
-                icon={<MenuOutlined />}
-                onClick={() => setMobileMenuOpen(true)}
-                style={{ color: colors.textSecondary }}
-              />
+        <header className={`${styles.header} dashboard-no-print`}>
+          <div className={styles.headerLeft}>
+            {isDesktop ? (
+              <button
+                type="button"
+                className={styles.collapseBtn}
+                onClick={() => setSidebarCollapsed((prev) => !prev)}
+                aria-label={sidebarCollapsed ? 'Buka sidebar' : 'Tutup sidebar'}
+                title={sidebarCollapsed ? 'Buka sidebar' : 'Tutup sidebar'}
+              >
+                {sidebarCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+              </button>
+            ) : (
+              <>
+                <Button
+                  type="text"
+                  icon={<MenuOutlined />}
+                  onClick={() => setMobileMenuOpen(true)}
+                  aria-label="Buka menu navigasi"
+                  style={{ color: '#334155' }}
+                />
+                <BrandLogo href="/" compact />
+                <span className={styles.mobileDivider} />
+              </>
             )}
-            <h1 style={styles.pageTitle}>{pageName}</h1>
+
+            <div className={styles.breadcrumbWrap}>
+              <div className={styles.breadcrumbPath}>
+                <span>{pageMeta.group}</span>
+                {pageMeta.parentHref && pageMeta.parentLabel && (
+                  <>
+                    <span>/</span>
+                    <Link href={pageMeta.parentHref} className={styles.breadcrumbLink}>
+                      {pageMeta.parentLabel}
+                    </Link>
+                  </>
+                )}
+              </div>
+              <h1 className={styles.pageTitle}>{pageMeta.title}</h1>
+            </div>
           </div>
 
-          <div style={styles.headerRight}>
-            <Dropdown menu={{ items: userMenuItems }} placement="bottomRight" trigger={['click']}>
-              <div style={styles.userChip}>
-                <div style={styles.headerUserInfo}>
-                  <span style={styles.headerUserName}>{user?.fullName?.split(' ')[0]}</span>
-                  <span style={styles.headerUserRole}>{roleLabel}</span>
+          <div className={styles.headerRight}>
+            <Popover
+              open={notifOpen}
+              onOpenChange={setNotifOpen}
+              trigger="click"
+              placement="bottomRight"
+              content={
+                <div style={{ width: 320 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      paddingBottom: 10,
+                      borderBottom: '1px solid #f1f5f9',
+                    }}
+                  >
+                    <span style={{ fontSize: 13.5, fontWeight: 700, color: '#0f172a' }}>
+                      Laporan Kerusakan Masuk
+                    </span>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: pendingCount > 0 ? '#b45309' : '#64748b' }}>
+                      {pendingCount} menunggu
+                    </span>
+                  </div>
+
+                  {pendingReports.length > 0 ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+                      {pendingReports.map((item: any) => (
+                        <Link
+                          key={item.id}
+                          href="/maintenance?status=PENDING"
+                          onClick={() => setNotifOpen(false)}
+                          style={{
+                            display: 'block',
+                            padding: '9px 10px',
+                            borderRadius: 8,
+                            backgroundColor: '#fffbeb',
+                            border: '1px solid #fde68a',
+                            textDecoration: 'none',
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                            <span style={{ fontSize: 13, fontWeight: 600, color: '#0f172a' }}>
+                              <WarningOutlined style={{ color: '#d97706', marginRight: 6 }} />
+                              {item.asset?.model || 'Perangkat'}
+                            </span>
+                            <span style={{ fontSize: 11, fontFamily: 'monospace', color: '#92400e' }}>
+                              {item.asset?.assetTag}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 12, color: '#475569', marginTop: 3, lineHeight: 1.4 }}>
+                            {item.problemDesc}
+                          </div>
+                          <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 4 }}>
+                            {dayjs(item.createdAt).format('DD MMM YYYY, HH:mm')}
+                          </div>
+                        </Link>
+                      ))}
+                      <Link
+                        href="/maintenance?status=PENDING"
+                        onClick={() => setNotifOpen(false)}
+                        style={{
+                          textAlign: 'center',
+                          fontSize: 12.5,
+                          fontWeight: 600,
+                          color: '#0284c7',
+                          paddingTop: 4,
+                          textDecoration: 'none',
+                        }}
+                      >
+                        Tinjau &amp; Proses di Maintenance →
+                      </Link>
+                    </div>
+                  ) : (
+                    <div style={{ padding: '18px 8px', textAlign: 'center', fontSize: 12.5, color: '#64748b' }}>
+                      Tidak ada laporan kerusakan yang menunggu tindakan.
+                    </div>
+                  )}
                 </div>
-                <Avatar size={30} style={{ backgroundColor: colors.brand, fontWeight: 600, fontSize: 13 }}>
-                  {user?.fullName?.charAt(0).toUpperCase()}
+              }
+            >
+              <Badge count={pendingCount} size="small" overflowCount={99} offset={[-2, 2]}>
+                <button
+                  type="button"
+                  className={`${styles.notifBtn} ${pendingCount > 0 ? styles.notifBtnAlert : ''}`}
+                  aria-label="Notifikasi laporan kerusakan"
+                  title="Notifikasi laporan kerusakan karyawan"
+                >
+                  <BellOutlined />
+                </button>
+              </Badge>
+            </Popover>
+
+            <Dropdown menu={{ items: userMenuItems }} placement="bottomRight" trigger={['click']}>
+              <button type="button" className={styles.userTrigger} aria-label="Menu pengguna">
+                <Avatar
+                  size={28}
+                  style={{
+                    backgroundColor: isAdmin ? '#0f172a' : '#0284c7',
+                    fontWeight: 700,
+                    fontSize: 12,
+                  }}
+                >
+                  {user?.fullName?.charAt(0).toUpperCase() || 'U'}
                 </Avatar>
-              </div>
+                <span className={styles.headerUserName}>{user?.fullName}</span>
+                <DownOutlined className={styles.chevron} />
+              </button>
             </Dropdown>
           </div>
         </header>
 
-        {/* Page Content */}
-        <main style={styles.content} className="dashboard-main-content">
-          <ErrorBoundary>
-            {children}
-          </ErrorBoundary>
+        <main className={`${styles.content} dashboard-main-content`}>
+          <ErrorBoundary>{children}</ErrorBoundary>
         </main>
       </div>
-
     </div>
   );
 }

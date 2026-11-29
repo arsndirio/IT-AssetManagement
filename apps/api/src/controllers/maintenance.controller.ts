@@ -14,6 +14,34 @@ export const getStats = asyncHandler(async (_req: Request, res: Response) => {
   return sendSuccess(res, stats, 'Maintenance stats retrieved successfully');
 });
 
+export const startPendingMaintenance = asyncHandler(async (req: Request, res: Response) => {
+  const user = req.user;
+  const actor = user?.userId || user?.email || 'SYSTEM';
+  const actorRole = user?.roleName || '';
+  const data = await maintenanceService.approveAndStartPendingMaintenance(
+    req.params.id,
+    req.body,
+    actor,
+    actorRole,
+    getAuditContext(req)
+  );
+  return sendSuccess(res, data, 'Maintenance started from pending report');
+});
+
+export const markPendingDamaged = asyncHandler(async (req: Request, res: Response) => {
+  const user = req.user;
+  const actor = user?.userId || user?.email || 'SYSTEM';
+  const actorRole = user?.roleName || '';
+  const data = await maintenanceService.markPendingAsDamaged(
+    req.params.id,
+    req.body.reason,
+    actor,
+    actorRole,
+    getAuditContext(req)
+  );
+  return sendSuccess(res, data, 'Asset marked damaged from pending report');
+});
+
 export const completeMaintenance = asyncHandler(async (req: Request, res: Response) => {
   const user = req.user;
   const actor = user?.userId || user?.email || 'SYSTEM';
