@@ -1,5 +1,6 @@
 {
   "version": 2,
+  "installCommand": "pnpm install --prod=false --frozen-lockfile",
   "buildCommand": "pnpm prisma:generate && pnpm build",
   "rewrites": [
     {
