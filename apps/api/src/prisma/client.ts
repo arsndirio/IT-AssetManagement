@@ -20,15 +20,17 @@ const createPrismaClient = () => {
     });
   }
 
-  client
-    .$connect()
-    .then(() => {
-      logger.info('Database connected successfully');
-    })
-    .catch((error) => {
-      logger.error('Database connection failed', error);
-      // Removed process.exit(1) so healthcheck can still respond
-    });
+  if (!process.env.VERCEL) {
+    client
+      .$connect()
+      .then(() => {
+        logger.info('Database connected successfully');
+      })
+      .catch((error) => {
+        logger.error('Database connection failed', error);
+        // Removed process.exit(1) so healthcheck can still respond
+      });
+  }
 
   return client;
 };

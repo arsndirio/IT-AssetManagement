@@ -1,5 +1,5 @@
 /** @type {import('next').NextConfig} */
-const backendInternalUrl = (process.env.BACKEND_INTERNAL_URL || '').trim().replace(/\/+$/, '');
+const backendInternalUrl = (process.env.BACKEND_INTERNAL_URL || '').trim().replace(/^["']|["']$/g, '').replace(/\/+$/, '');
 
 const nextConfig = {
   async rewrites() {
